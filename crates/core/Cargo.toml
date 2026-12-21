@@ -1,0 +1,43 @@
+[package]
+name = "basira-core"
+description = "Basira's first-look analysis engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "basira_core"
+
+[features]
+default = []
+# Extra parser. Off by default because building it fetches a prebuilt LIEF library.
+lief = ["dep:lief"]
+
+[dependencies]
+goblin.workspace = true
+infer.workspace = true
+lief = { workspace = true, optional = true }
+md-5.workspace = true
+memchr.workspace = true
+object.workspace = true
+pelite.workspace = true
+rayon.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tlsh2.workspace = true
+toml.workspace = true
+walkdir.workspace = true
+yara-x.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

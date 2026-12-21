@@ -1,0 +1,22 @@
+{
+  "name": "basira-core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "author": "Ahmed Shaaban",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "napi": {
+    "binaryName": "basira-core",
+    "targets": ["x86_64-pc-windows-msvc"]
+  },
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "scripts": {
+    "build": "napi build --platform --release",
+    "test": "node --test __test__/*.test.cjs"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^3.12.0"
+  }
+}

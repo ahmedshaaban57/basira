@@ -1,0 +1,17 @@
+[package]
+name = "basira-python"
+description = "Python bindings for Basira"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "basira_py"
+crate-type = ["cdylib"]
+
+[dependencies]
+basira-core.workspace = true
+pyo3 = { version = "0.30", features = ["abi3-py310"] }
+serde_json.workspace = true

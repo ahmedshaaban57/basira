@@ -1,0 +1,7 @@
+{
+  "name": "basira",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "workspaces": ["app", "crates/node"]
+}

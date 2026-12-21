@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/cli", "crates/node", "crates/python", "app/src-tauri"]
+default-members = ["crates/core", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Ahmed Shaaban"]
+publish = false
+
+[workspace.dependencies]
+basira-core = { path = "crates/core" }
+clap = { version = "4.6", features = ["derive"] }
+goblin = "0.10"
+infer = "0.22"
+lief = "1.0"
+md-5 = "0.11"
+memchr = "2.8"
+object = "0.41"
+pelite = "0.10"
+rayon = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.11"
+sha2 = "0.11"
+tempfile = "3.27"
+thiserror = "2"
+tlsh2 = "1.1"
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "process", "sync", "time", "fs", "io-util"] }
+toml = "1.2"
+walkdir = "3.1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }
+yara-x = "1.25"
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

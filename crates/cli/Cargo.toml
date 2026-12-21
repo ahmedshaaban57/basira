@@ -1,0 +1,20 @@
+[package]
+name = "basira-cli"
+description = "Basira command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "basira"
+path = "src/main.rs"
+
+[dependencies]
+basira-core.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

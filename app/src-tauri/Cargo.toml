@@ -1,0 +1,31 @@
+[package]
+name = "basira-studio"
+description = "Basira Studio desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "basira_studio_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+basira-core.workspace = true
+# ring instead of the default aws-lc: smaller download, no extra build tools.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "stream", "system-proxy", "charset"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+tauri = "2.13"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
+tauri-plugin-shell = "2.6"
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
