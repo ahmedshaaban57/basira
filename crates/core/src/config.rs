@@ -11,6 +11,11 @@ pub enum ConfigError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("could not save the settings file {path}: {source}")]
+    Write {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     #[error("the settings file {path} has a mistake: {source}")]
     Parse {
         path: PathBuf,
@@ -25,10 +30,22 @@ pub struct Config {
     pub deep: bool,
     /// Folders searched for YARA rules.
     pub rule_folders: Vec<PathBuf>,
+    /// Colours of Basira Studio.
+    pub theme: Theme,
     pub timeouts: Timeouts,
     pub tools: ToolPaths,
     #[serde(skip)]
     pub search: Search,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    /// The same as Windows.
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,6 +144,37 @@ impl Config {
         })
     }
 
+    /// The settings file in use: `BASIRA_CONFIG`, or the usual place.
+    pub fn active_path() -> Option<PathBuf> {
+        std::env::var_os("BASIRA_CONFIG").map_or_else(Self::default_path, |p| Some(p.into()))
+    }
+
+    /// Saves the settings. The file is written new, so comments in it are lost;
+    /// the previous one stays beside it as `basira.toml.bak`.
+    pub fn save_to(&self, path: &Path) -> Result<(), ConfigError> {
+        let failed = |source| ConfigError::Write {
+            path: path.to_owned(),
+            source,
+        };
+        let text = toml::to_string_pretty(self)
+            .map_err(|e| failed(std::io::Error::other(e.to_string())))?;
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(failed)?;
+        }
+        let beside = |ending: &str| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(ending);
+            PathBuf::from(name)
+        };
+        if path.exists() {
+            std::fs::copy(path, beside(".bak")).map_err(failed)?;
+        }
+        // A full disk must not leave half a settings file behind.
+        let new = beside(".new");
+        std::fs::write(&new, text).map_err(failed)?;
+        std::fs::rename(&new, path).map_err(failed)
+    }
+
     pub fn timeout(&self, deep: bool) -> Duration {
         Duration::from_secs(if deep {
             self.timeouts.deep_seconds
@@ -148,6 +196,27 @@ mod tests {
         std::fs::write(&path, "[tools]\ncapa_pth = 'x'\n").unwrap();
         let error = Config::load_from(&path).unwrap_err().to_string();
         assert!(error.contains("capa_pth"), "{error}");
+    }
+
+    #[test]
+    fn saved_settings_come_back_and_the_old_file_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new folder").join("basira.toml");
+        let config = Config {
+            deep: true,
+            rule_folders: vec![r"C:\rules\بصيرة".into()],
+            theme: Theme::Dark,
+            tools: ToolPaths {
+                kuna_path: Some("k.exe".into()),
+                ..ToolPaths::default()
+            },
+            ..Config::default()
+        };
+        Config::default().save_to(&path).unwrap();
+        config.save_to(&path).unwrap();
+        assert_eq!(Config::load_from(&path).unwrap(), config);
+        let old = path.with_file_name("basira.toml.bak");
+        assert_eq!(Config::load_from(&old).unwrap(), Config::default());
     }
 
     #[test]

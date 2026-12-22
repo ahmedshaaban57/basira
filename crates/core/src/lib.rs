@@ -2,6 +2,7 @@
 
 pub mod apk;
 pub mod config;
+pub mod folder;
 pub mod hashes;
 pub mod identify;
 pub mod report;
@@ -89,6 +90,15 @@ pub fn default_cache_dir() -> Option<PathBuf> {
 
 /// Reads a file and describes it.
 pub fn analyze_file(path: &Path, options: &Options) -> Result<Report> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    analyze_file_as(path, &name, options)
+}
+
+/// The same, for a file that was saved under another name.
+pub fn analyze_file_as(path: &Path, name: &str, options: &Options) -> Result<Report> {
     let started = Instant::now();
     let read_error = |source| Error::Read {
         path: path.to_owned(),
@@ -114,11 +124,7 @@ pub fn analyze_file(path: &Path, options: &Options) -> Result<Report> {
         None
     };
 
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut report = analyze(&name, &data, size, whole_file_digests, options);
+    let mut report = analyze(name, &data, size, whole_file_digests, options);
     report.file.path = Some(path.to_string_lossy().into_owned());
     if !report.identity.is_electron
         && report.identity.format.is_pe()

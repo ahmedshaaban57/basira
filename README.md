@@ -107,16 +107,28 @@ It has `analyze_file(path, options=None)`, `tool_status(options=None)` and
 
 ### Desktop app
 
-Open the desktop app in development mode:
+Build Basira Studio (about 5 minutes the first time):
 
 ```powershell
-npm.cmd run tauri -w app -- dev
+npm.cmd run tauri -w app -- build --no-bundle
 ```
+
+Open it:
+
+```powershell
+.\target\release\basira-studio.exe
+```
+
+Drop a file or a folder on it, or use the Browse buttons. A file is copied to
+`%LOCALAPPDATA%\Basira\cases` as a read-only `sample.bin`; a folder is only read
+where it is. Nothing you add is ever opened or run. Removing a case deletes
+Basira's copy and reports, never your original.
 
 ## Settings
 
 Basira finds most tools by itself. To name tools or rule folders, copy
-`basira.example.toml` to `%APPDATA%\Basira\basira.toml` and edit it.
+`basira.example.toml` to `%APPDATA%\Basira\basira.toml` and edit it. The Settings
+page in Basira Studio changes the same file.
 
 ## Working offline
 

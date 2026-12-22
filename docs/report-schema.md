@@ -185,3 +185,21 @@ low score does not prove a file is safe, and a high one does not prove it is bad
 | `draws_over_apps`, `keyboard_watching` | 8 |
 | `anti_debug`, `contacts_access`, `watches_user` | 5 |
 | `no_signature` | 3 |
+
+# Folder report
+
+Basira Studio makes this for a folder. `schema_version` is `basira.folder/1`. Paths are relative to the folder and use `/`.
+
+| Field | Meaning |
+|---|---|
+| `path`, `name` | The folder |
+| `files`, `bytes` | How many files Basira listed (20,000 at most) and their total size |
+| `runtimes` | What the app runs on, each with `name` and `why` |
+| `kinds` | Files by kind, each with `name`, `files` and `bytes`, largest first |
+| `programs` | Every program that was studied, highest score first |
+| `logic` | Up to 3 files that probably hold the app's own logic, each with `points` and `reasons` |
+| `tools` | REA's answer about the whole app, only in deep mode. Same layout as in a file report |
+| `notes` | Sentences about what was skipped, such as links, online-only files or limits |
+| `elapsed_ms` | How long it took |
+
+Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `level`, `reason` (the sentence behind most of the score), `packed`, `signed` (`null` when signing doesn't apply), `company`, `product`, `is_dotnet` and `is_pyinstaller`.

@@ -82,3 +82,22 @@
 - Text from files is cleaned before printing, because it could hold codes that control the terminal.
 - Node and Python get the report as JSON text from Rust and parse it, so all three doors show the same report. In Node, numbers above 2^53 (rare, some addresses) lose their last digits.
 - The trial program `look` from phases 1 and 2 is gone; `basira scan` replaces it.
+
+## Phase 4, Basira Studio (2026-12-22)
+
+**Built:** the desktop app: case list, input panel (drop, Browse files, Browse folders), nine tabs for a file, six for a folder, Settings, light and dark colours. The Folder map is in `crates/core/src/folder.rs`; saved cases and the job queue are in `app/src-tauri/src`.
+
+**Tests:** the full run of `scripts/test.ps1` passed every step: 92 passed, 0 failed (core 63, cli 5, studio Rust 9, studio screens 7, Node 4, Python 4).
+
+**Tried for real**, in the release build with a separate test data folder: notepad.exe (34 s the first time, mostly loading 3,154 YARA rules, which then stay in memory), whoami.exe (6 to 15 s after that), and the installed Obsidian folder (86 files, 384 MB, about 2 s): Electron recognised, `resources/app.asar` named as the logic, REA's app overview answered. Settings were saved and read back. Closing the app in the middle of a scan stopped capa and REA, and the case then said "Not finished". Removing a case left the original file alone.
+
+**Not tried:** dragging with a real mouse and the Browse windows. The drop event was sent to the app by a script instead. The installer is not built: it needs the NSIS tools (about 2.5 MB), and Ahmed was asked.
+
+**Choices made**
+- Scans run one at a time, so a big folder can't fill the memory.
+- Files over 2 GB are refused, and so are files that are only online (OneDrive), because reading them would download them.
+- A folder scan reads at most 2 GB of programs, lists at most 20,000 files and never follows links.
+- A folder's score is the highest score of a program in it.
+- Electron apps got 30 points (medium) because Chromium's own sandbox writes into its helper programs. That reason now gives 10 points instead of 25 in Electron apps, so Obsidian scores 15 (low).
+- "Paste a link" and "Type a name" are visible but switched off until phase 5. Feature finder, Compare and Report say that they come in phase 6.
+- Saving on the Settings page writes the settings file new, so comments in it are lost. The previous file stays beside it as `basira.toml.bak`.

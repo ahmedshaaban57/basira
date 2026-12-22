@@ -1,0 +1,718 @@
+//! The Folder map: what an installed app's folder is made of. Read-only.
+
+use crate::report::{Level, Report};
+use crate::tools::ToolReport;
+use crate::{Error, Options, Result, analyze_file};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use std::io::Read;
+use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+pub const SCHEMA_VERSION: &str = "basira.folder/1";
+
+#[derive(Debug, Clone)]
+pub struct Limits {
+    /// Most files to list.
+    pub max_files: usize,
+    /// Most bytes to read from programs, all together.
+    pub max_bytes: u64,
+    /// Most bytes to study in one program.
+    pub max_file_bytes: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_files: 20_000,
+            max_bytes: 2 * 1024 * 1024 * 1024,
+            max_file_bytes: 256 * 1024 * 1024,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FolderReport {
+    pub schema_version: String,
+    pub basira_version: String,
+    pub path: String,
+    pub name: String,
+    pub files: usize,
+    pub bytes: u64,
+    /// What the app runs on, such as Electron or .NET, with the reason.
+    pub runtimes: Vec<Runtime>,
+    /// Files by kind, largest first.
+    pub kinds: Vec<Kind>,
+    /// Programs and libraries that were studied, highest score first.
+    pub programs: Vec<Program>,
+    /// The files that most likely hold the app's own logic, best first.
+    pub logic: Vec<Logic>,
+    #[serde(default)]
+    pub tools: Vec<ToolReport>,
+    pub notes: Vec<String>,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Runtime {
+    pub name: String,
+    pub why: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kind {
+    pub name: String,
+    pub files: usize,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Program {
+    /// Relative to the folder, with `/`.
+    pub path: String,
+    pub size: u64,
+    pub description: String,
+    pub sha256: String,
+    pub score: u32,
+    pub level: Level,
+    /// The sentence behind most of the score.
+    pub reason: Option<String>,
+    pub packed: bool,
+    /// `None` when signing doesn't apply to this kind of file.
+    pub signed: Option<bool>,
+    pub company: Option<String>,
+    pub product: Option<String>,
+    pub is_dotnet: bool,
+    pub is_pyinstaller: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Logic {
+    pub path: String,
+    pub points: u32,
+    pub reasons: Vec<String>,
+}
+
+struct Entry {
+    path: PathBuf,
+    relative: String,
+    size: u64,
+    /// Only a placeholder; reading it would download it (OneDrive and others).
+    online_only: bool,
+}
+
+/// Studies a folder. `on_progress` gets programs done and programs in total.
+pub fn scan_folder(
+    folder: &Path,
+    options: &Options,
+    limits: &Limits,
+    on_progress: &(dyn Fn(usize, usize) + Sync),
+) -> Result<FolderReport> {
+    let started = Instant::now();
+    let read_error = |source| Error::Read {
+        path: folder.to_owned(),
+        source,
+    };
+    let folder = &std::path::absolute(folder).map_err(read_error)?;
+    std::fs::read_dir(folder).map_err(read_error)?;
+    let name = folder.file_name().map_or_else(
+        || folder.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let mut notes = Vec::new();
+    let files = walk(folder, limits, &mut notes);
+    let programs = study(&files, options, limits, on_progress, &mut notes);
+    let runtimes = runtimes(&files, &programs);
+    let logic = logic(&name, &files, &programs, &runtimes);
+    Ok(FolderReport {
+        schema_version: SCHEMA_VERSION.to_owned(),
+        basira_version: crate::version().to_owned(),
+        path: folder.display().to_string(),
+        name,
+        files: files.len(),
+        bytes: files.iter().map(|f| f.size).sum(),
+        kinds: kinds(&files),
+        runtimes,
+        programs,
+        logic,
+        tools: Vec::new(),
+        notes,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+#[cfg(windows)]
+fn attributes(meta: &std::fs::Metadata) -> u32 {
+    std::os::windows::fs::MetadataExt::file_attributes(meta)
+}
+#[cfg(not(windows))]
+fn attributes(_: &std::fs::Metadata) -> u32 {
+    0
+}
+
+/// Only a placeholder on this computer. Reading it would download it.
+pub fn is_online_only(meta: &std::fs::Metadata) -> bool {
+    // Offline, recall on open, recall on data access.
+    attributes(meta) & (0x1000 | 0x4_0000 | 0x40_0000) != 0
+}
+
+fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> Vec<Entry> {
+    let mut files = Vec::new();
+    let (mut links, mut unreadable, mut online) = (0, 0, 0);
+    for entry in walkdir::WalkDir::new(folder)
+        .follow_links(false)
+        .sort_by_file_name()
+    {
+        let Ok(entry) = entry else {
+            unreadable += 1;
+            continue;
+        };
+        if entry.depth() == 0 || entry.file_type().is_dir() {
+            continue;
+        }
+        // Junctions count as links too, so the walk never leaves the folder.
+        if !entry.file_type().is_file() {
+            links += 1;
+            continue;
+        }
+        if files.len() == limits.max_files {
+            notes.push(format!(
+                "The folder has more than {} files. Basira stopped there, so this map is not complete.",
+                limits.max_files
+            ));
+            break;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            unreadable += 1;
+            continue;
+        };
+        let online_only = is_online_only(&meta);
+        online += usize::from(online_only);
+        let relative = entry.path().strip_prefix(folder).unwrap_or(entry.path());
+        files.push(Entry {
+            relative: relative.to_string_lossy().replace('\\', "/"),
+            path: entry.path().to_owned(),
+            size: meta.len(),
+            online_only,
+        });
+    }
+    if links > 0 {
+        notes.push(format!(
+            "Basira skipped {links} link(s) that point somewhere else."
+        ));
+    }
+    if unreadable > 0 {
+        notes.push(format!(
+            "Windows didn't let Basira read {unreadable} item(s)."
+        ));
+    }
+    if online > 0 {
+        notes.push(format!(
+            "{online} file(s) are only online. Basira listed them but didn't open them, because that would download them."
+        ));
+    }
+    files
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn extension(entry: &Entry) -> String {
+    crate::identify::extension(file_name(&entry.relative))
+}
+
+fn kinds(files: &[Entry]) -> Vec<Kind> {
+    let mut found: BTreeMap<&str, (usize, u64)> = BTreeMap::new();
+    for file in files {
+        let kind = match extension(file).as_str() {
+            "exe" | "com" | "scr" => "Programs",
+            "dll" | "ocx" | "node" | "pyd" | "so" | "dylib" | "cpl" => "Code libraries",
+            "sys" => "Drivers",
+            "asar" => "Packed Electron code",
+            "js" | "mjs" | "cjs" | "ts" | "jsx" | "tsx" | "map" | "css" | "html" | "htm"
+            | "wasm" | "vue" => "Web code",
+            "py" | "pyc" | "lua" | "rb" | "ps1" | "bat" | "cmd" | "vbs" | "sh" => "Scripts",
+            "jar" | "class" | "dex" | "apk" => "Java and Android code",
+            "png" | "jpg" | "jpeg" | "gif" | "svg" | "ico" | "webp" | "bmp" | "icns" => "Pictures",
+            "ttf" | "otf" | "woff" | "woff2" => "Fonts",
+            "mp3" | "wav" | "ogg" | "mp4" | "webm" | "flac" | "avi" => "Sound and video",
+            "json" | "xml" | "yaml" | "yml" | "toml" | "ini" | "cfg" | "config" | "plist" => {
+                "Settings and data"
+            }
+            "txt" | "md" | "pdf" | "rtf" | "doc" | "docx" => "Documents",
+            "pak" | "dat" | "bin" | "db" | "sqlite" | "zip" | "7z" | "res" | "resources"
+            | "assets" => "Data packs",
+            _ => "Other",
+        };
+        let entry = found.entry(kind).or_default();
+        entry.0 += 1;
+        entry.1 += file.size;
+    }
+    let mut list: Vec<Kind> = found
+        .into_iter()
+        .map(|(name, (files, bytes))| Kind {
+            name: name.to_owned(),
+            files,
+            bytes,
+        })
+        .collect();
+    list.sort_by_key(|k| std::cmp::Reverse(k.bytes));
+    list
+}
+
+fn looks_runnable(entry: &Entry) -> bool {
+    if entry.online_only || entry.size < 64 {
+        return false;
+    }
+    match extension(entry).as_str() {
+        "exe" | "dll" | "sys" | "scr" | "com" | "ocx" | "cpl" | "node" | "pyd" | "so" | "dylib"
+        | "msi" | "apk" => true,
+        // A program can hide behind a missing or vague ending.
+        "" | "bin" | "dat" | "tmp" => {
+            let mut head = [0; 4];
+            std::fs::File::open(&entry.path)
+                .and_then(|mut f| f.read_exact(&mut head))
+                .is_ok()
+                && (head.starts_with(b"MZ") || head == *b"\x7fELF")
+        }
+        _ => false,
+    }
+}
+
+fn study(
+    files: &[Entry],
+    options: &Options,
+    limits: &Limits,
+    on_progress: &(dyn Fn(usize, usize) + Sync),
+    notes: &mut Vec<String>,
+) -> Vec<Program> {
+    let mut budget = limits.max_bytes;
+    let mut left_out = 0;
+    let chosen: Vec<&Entry> = files
+        .iter()
+        .filter(|f| looks_runnable(f))
+        .filter(|f| {
+            // Hashes read the whole file, so its full size counts.
+            let fits = f.size <= budget;
+            if fits {
+                budget -= f.size;
+            } else {
+                left_out += 1;
+            }
+            fits
+        })
+        .collect();
+    if left_out > 0 {
+        notes.push(format!(
+            "Basira reads at most {} MB of programs per folder, so it didn't study {left_out} program(s).",
+            limits.max_bytes / 1024 / 1024
+        ));
+    }
+
+    let options = Options {
+        max_bytes: options.max_bytes.min(limits.max_file_bytes),
+        ..options.clone()
+    };
+    let (next, done, failed) = (
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    );
+    let programs = Mutex::new(Vec::new());
+    on_progress(0, chosen.len());
+    // Three at a time keeps memory use sensible; each one already uses all cores.
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| {
+                while let Some(file) = chosen.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    // A damaged file could make a parser panic; the others still count.
+                    let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                        analyze_file(&file.path, &options)
+                    }));
+                    match result {
+                        Ok(Ok(report)) => {
+                            let program = summarize(file, &report);
+                            programs
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .push(program);
+                        }
+                        _ => {
+                            failed.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    on_progress(done.fetch_add(1, Ordering::Relaxed) + 1, chosen.len());
+                }
+            });
+        }
+    });
+    let failed = failed.into_inner();
+    if failed > 0 {
+        notes.push(format!("{failed} program(s) could not be read."));
+    }
+    let mut programs = programs.into_inner().unwrap_or_else(|e| e.into_inner());
+    programs.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.path.cmp(&b.path)));
+    programs
+}
+
+fn summarize(file: &Entry, report: &Report) -> Program {
+    let structure = report.structure.as_ref();
+    let info = |key: &str| {
+        structure
+            .and_then(|s| s.version_info.get(key))
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    Program {
+        path: file.relative.clone(),
+        size: file.size,
+        description: report.identity.description.clone(),
+        sha256: report.hashes.sha256.clone(),
+        score: report.score.value,
+        level: report.score.level,
+        reason: report.score.reasons.first().map(|r| r.text.clone()),
+        packed: report
+            .score
+            .reasons
+            .iter()
+            .any(|r| matches!(r.id.as_str(), "packed_code" | "packer_name" | "few_imports")),
+        signed: structure.and_then(|s| s.authenticode),
+        company: info("CompanyName"),
+        product: info("ProductName"),
+        is_dotnet: report.identity.is_dotnet,
+        is_pyinstaller: report.identity.is_pyinstaller,
+    }
+}
+
+fn runtimes(files: &[Entry], programs: &[Program]) -> Vec<Runtime> {
+    let mut found: Vec<Runtime> = Vec::new();
+    let mut add = |name: &str, why: String| {
+        if !found.iter().any(|r| r.name == name) {
+            found.push(Runtime {
+                name: name.to_owned(),
+                why,
+            });
+        }
+    };
+    for file in files {
+        let path = file.relative.to_ascii_lowercase();
+        let name = file_name(&path);
+        let has = format!("It contains {}.", file.relative);
+        match name {
+            _ if path.ends_with("resources/app.asar")
+                || path.ends_with("resources/app/package.json") =>
+            {
+                add("Electron (a website packed as a desktop app)", has)
+            }
+            "nw.dll" => add("NW.js (a website packed as a desktop app)", has),
+            "libcef.dll" => add("Chromium Embedded (web pages inside a program)", has),
+            "webview2loader.dll" => add("WebView2 (web pages shown by Microsoft Edge)", has),
+            "flutter_windows.dll" => add("Flutter", has),
+            "unityplayer.dll" => add("Unity game engine", has),
+            "jvm.dll" => add("Java", has),
+            "coreclr.dll" | "hostfxr.dll" => add(".NET", has),
+            _ if name.ends_with(".runtimeconfig.json") => add(".NET", has),
+            _ if name.starts_with("qt5core") || name.starts_with("qt6core") => add("Qt", has),
+            _ if name.starts_with("python3") && name.ends_with(".dll") && name != "python3.dll" => {
+                add("Python", has)
+            }
+            _ => {}
+        }
+    }
+    if let Some(program) = programs.iter().find(|p| p.is_pyinstaller) {
+        add(
+            "Python",
+            format!("{} was packed with PyInstaller.", program.path),
+        );
+    }
+    if let Some(program) = programs.iter().find(|p| p.is_dotnet) {
+        add(".NET", format!("{} is .NET code.", program.path));
+    }
+    if found.is_empty() && !programs.is_empty() {
+        found.push(Runtime {
+            name: "Native program (C, C++, Rust or similar)".to_owned(),
+            why: "Basira found none of the usual app frameworks.".to_owned(),
+        });
+    }
+    found
+}
+
+/// Libraries that many apps ship, so they don't hold this app's own ideas.
+fn is_common_library(name: &str) -> bool {
+    const STARTS: [&str; 30] = [
+        "api-ms-win",
+        "vcruntime",
+        "msvcp",
+        "ucrtbase",
+        "concrt",
+        "mfc1",
+        "d3dcompiler",
+        "dxcompiler",
+        "dxil",
+        "vulkan-1",
+        "vk_swiftshader",
+        "libegl",
+        "libglesv2",
+        "ffmpeg",
+        "chrome_elf",
+        "libcef",
+        "qt5",
+        "qt6",
+        "icu",
+        "libcrypto",
+        "libssl",
+        "sqlite3",
+        "system.",
+        "microsoft.",
+        "coreclr",
+        "clr",
+        "hostfxr",
+        "hostpolicy",
+        "webview2",
+        "python3",
+    ];
+    STARTS.iter().any(|s| name.starts_with(s))
+}
+
+fn is_helper(name: &str) -> bool {
+    [
+        "unins", "setup", "update", "crash", "elevate", "helper", "report", "squirrel",
+    ]
+    .iter()
+    .any(|word| name.contains(word))
+}
+
+fn letters(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn logic(folder: &str, files: &[Entry], programs: &[Program], runtimes: &[Runtime]) -> Vec<Logic> {
+    let mut list: Vec<Logic> = Vec::new();
+    let mut add =
+        |path: &str, points: u32, reason: String| match list.iter_mut().find(|l| l.path == path) {
+            Some(entry) => {
+                entry.points += points;
+                entry.reasons.push(reason);
+            }
+            None => list.push(Logic {
+                path: path.to_owned(),
+                points,
+                reasons: vec![reason],
+            }),
+        };
+    let known: HashSet<String> = files
+        .iter()
+        .map(|f| f.relative.to_ascii_lowercase())
+        .collect();
+    let electron = runtimes.iter().any(|r| r.name.starts_with("Electron"));
+
+    for file in files {
+        let path = file.relative.to_ascii_lowercase();
+        let reason = match file_name(&path) {
+            _ if path.ends_with("resources/app.asar") => {
+                "Electron apps keep their own JavaScript code in this file."
+            }
+            _ if path.ends_with("resources/app/package.json") => {
+                "This lists the parts of the app and names the script that starts it."
+            }
+            "assembly-csharp.dll" => "Unity games keep their own C# code in this file.",
+            "gameassembly.dll" => "Unity puts the game's own code here after turning it into C++.",
+            "app.so" if path.ends_with("data/app.so") => {
+                "Flutter apps keep their own compiled Dart code in this file."
+            }
+            _ => continue,
+        };
+        add(&file.relative, 100, reason.to_owned());
+    }
+
+    let largest = programs.iter().map(|p| p.size).max().unwrap_or(0);
+    for program in programs {
+        let path = program.path.to_ascii_lowercase();
+        let name = file_name(&path);
+        if is_common_library(name) || is_helper(name) {
+            continue;
+        }
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        let beside = |ending: &str| {
+            let base = path.strip_suffix(name).unwrap_or_default();
+            known.contains(&format!("{base}{stem}{ending}"))
+        };
+        if name.ends_with(".dll") && beside(".runtimeconfig.json") {
+            add(
+                &program.path,
+                90,
+                "It holds the .NET code of the program with the same name.".into(),
+            );
+            continue;
+        }
+        if !name.ends_with(".exe") {
+            continue;
+        }
+        if electron {
+            // The .exe of an Electron app is mostly Electron itself.
+            continue;
+        }
+        if beside(".runtimeconfig.json") && !program.is_dotnet {
+            // Only a small starter for the .dll beside it.
+            continue;
+        }
+        if letters(stem) == letters(folder) {
+            add(
+                &program.path,
+                50,
+                "It has the same name as the folder.".into(),
+            );
+        } else if program
+            .product
+            .as_deref()
+            .is_some_and(|p| letters(p) == letters(stem))
+        {
+            add(
+                &program.path,
+                35,
+                "It is named after the product it belongs to.".into(),
+            );
+        }
+        if !program.path.contains('/') {
+            add(
+                &program.path,
+                20,
+                "It sits at the top of the folder, where the main program usually is.".into(),
+            );
+        }
+        if program.size == largest {
+            add(
+                &program.path,
+                15,
+                "It is the largest program in the folder.".into(),
+            );
+        }
+        if program.is_pyinstaller {
+            add(
+                &program.path,
+                50,
+                "It has the app's Python code packed inside.".into(),
+            );
+        }
+    }
+    list.sort_by(|a, b| b.points.cmp(&a.points).then_with(|| a.path.cmp(&b.path)));
+    // Weak second guesses only distract from a clear first one.
+    let best = list.first().map_or(0, |l| l.points);
+    list.retain(|l| l.points * 2 >= best);
+    list.truncate(3);
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testfiles;
+    use std::fs;
+
+    fn pe() -> Vec<u8> {
+        testfiles::Pe::default().build()
+    }
+
+    fn scan(folder: &Path, limits: &Limits) -> FolderReport {
+        scan_folder(folder, &Options::default(), limits, &|_, _| {}).unwrap()
+    }
+
+    fn write(folder: &Path, name: &str, data: &[u8]) {
+        let path = folder.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    }
+
+    #[test]
+    fn maps_an_electron_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Notes");
+        write(&app, "Notes.exe", &pe());
+        write(&app, "resources/app.asar", b"not a real archive");
+        write(&app, "locales/en.pak", &[0; 10]);
+        // A program with a misleading name is still found.
+        write(&app, "cache/blob.dat", &pe());
+        let seen = Mutex::new(Vec::new());
+        let report = scan_folder(
+            &app,
+            &Options::default(),
+            &Limits::default(),
+            &|done, all| {
+                seen.lock().unwrap().push((done, all));
+            },
+        )
+        .unwrap();
+        assert_eq!((report.name.as_str(), report.files), ("Notes", 4));
+        assert!(report.runtimes[0].name.starts_with("Electron"));
+        let mut paths: Vec<_> = report.programs.iter().map(|p| p.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, ["Notes.exe", "cache/blob.dat"]);
+        assert_eq!(report.logic.len(), 1);
+        assert_eq!(report.logic[0].path, "resources/app.asar");
+        assert!(seen.into_inner().unwrap().contains(&(2, 2)));
+    }
+
+    #[test]
+    fn a_native_app_points_to_its_main_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("My Tool");
+        write(&app, "mytool.exe", &pe());
+        write(&app, "unins000.exe", &pe());
+        write(&app, "vcruntime140.dll", &pe());
+        let report = scan(&app, &Limits::default());
+        assert!(report.runtimes[0].name.starts_with("Native"));
+        assert_eq!(report.logic.len(), 1);
+        assert_eq!(report.logic[0].path, "mytool.exe");
+        assert!(report.logic[0].reasons.len() >= 2);
+    }
+
+    #[test]
+    fn limits_are_kept_and_explained() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.exe", "b.exe", "c.txt"] {
+            write(dir.path(), name, &pe());
+        }
+        let report = scan(
+            dir.path(),
+            &Limits {
+                max_files: 2,
+                max_bytes: pe().len() as u64,
+                ..Limits::default()
+            },
+        );
+        assert_eq!((report.files, report.programs.len()), (2, 1));
+        assert_eq!(report.notes.len(), 2, "{:?}", report.notes);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn junctions_are_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, outside) = (dir.path().join("app"), dir.path().join("outside"));
+        write(&app, "a.txt", b"x");
+        write(&outside, "secret.txt", b"x");
+        let made = std::process::Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(app.join("link"))
+            .arg(&outside)
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        let report = scan(&app, &Limits::default());
+        assert_eq!(report.files, 1);
+        assert!(report.notes[0].contains("link"), "{:?}", report.notes);
+    }
+
+    #[test]
+    fn a_missing_folder_is_an_error() {
+        let missing = Path::new("Z:/no/such/folder");
+        assert!(scan_folder(missing, &Options::default(), &Limits::default(), &|_, _| {}).is_err());
+    }
+}

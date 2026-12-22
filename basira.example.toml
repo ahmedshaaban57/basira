@@ -7,6 +7,9 @@ deep = false
 # Folders with .yar or .yara files.
 rule_folders = []
 
+# Colours of Basira Studio: 'system', 'light' or 'dark'.
+theme = 'system'
+
 [timeouts]
 # Seconds each tool may take.
 normal_seconds = 120

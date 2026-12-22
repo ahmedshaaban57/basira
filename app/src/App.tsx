@@ -1,17 +1,197 @@
-import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, type Case, type Config, type Details } from './api'
+import { CaseList } from './CaseList'
+import { FileView } from './FileView'
+import { FolderView } from './FolderView'
+import { InputPanel } from './InputPanel'
+import { Settings } from './Settings'
+import { clean, levels, size } from './words'
+
+function applyTheme(theme: Config['theme']) {
+  if (theme === 'system') delete document.documentElement.dataset.theme
+  else document.documentElement.dataset.theme = theme
+}
 
 export function App() {
+  const [cases, setCases] = useState<Case[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [details, setDetails] = useState<Details | null>(null)
+  const [problems, setProblems] = useState<string[]>([])
+  const [adding, setAdding] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
   const [version, setVersion] = useState('')
+  const problem = useCallback((e: unknown) => setProblems((p) => [...p, String(e)]), [])
 
-  useEffect(() => {
-    invoke<string>('app_version').then(setVersion, () => setVersion('unknown'))
+  const putCase = useCallback((changed: Case) => {
+    setCases((all) => {
+      const known = all.some((c) => c.id === changed.id)
+      return known ? all.map((c) => (c.id === changed.id ? changed : c)) : [changed, ...all]
+    })
   }, [])
 
+  useEffect(() => {
+    api.version().then(setVersion, problem)
+    api.settings().then((s) => applyTheme(s.config.theme), problem)
+    const stop = listen<Case>('case', (event) => putCase(event.payload))
+    // After listening starts, so no change can fall between the two.
+    stop.then(() => api.cases()).then(setCases, problem)
+    return () => void stop.then((f) => f())
+  }, [problem, putCase])
+
+  const current = cases.find((c) => c.id === selected) ?? null
+  const revision = current?.revision
+  const latest = useRef<string | null>(null)
+  latest.current = selected
+  useEffect(() => {
+    if (!selected || revision === undefined) return setDetails(null)
+    api.details(selected).then(
+      // Answers can arrive late, after another case was picked.
+      (d) => latest.current === selected && setDetails(d),
+      problem,
+    )
+  }, [selected, revision, problem])
+
+  const add = useCallback(
+    async (paths: string[]) => {
+      if (!paths.length) return
+      setAdding(true)
+      setProblems([])
+      try {
+        const added = await api.add(paths)
+        added.cases.forEach(putCase)
+        setProblems(added.problems)
+        if (added.cases[0]) {
+          setSelected(added.cases[0].id)
+          setShowSettings(false)
+        }
+      } catch (e) {
+        problem(e)
+      } finally {
+        setAdding(false)
+      }
+    },
+    [problem, putCase],
+  )
+
+  const rescan = (deep: boolean) => {
+    if (current) api.rescan(current.id, deep).then(putCase, problem)
+  }
+  const remove = (c: Case) =>
+    api.remove(c.id).then(() => {
+      setCases((all) => all.filter((x) => x.id !== c.id))
+      if (selected === c.id) setSelected(null)
+    }, problem)
+
   return (
-    <main>
-      <h1>Basira Studio</h1>
-      <p>Version {version}. The scanner screen arrives in phase 4.</p>
-    </main>
+    <div className="app">
+      <aside>
+        <header>
+          <h1>
+            Basira <span lang="ar">بصيرة</span>
+          </h1>
+          <button onClick={() => setShowSettings(!showSettings)} aria-pressed={showSettings}>
+            Settings
+          </button>
+        </header>
+        <CaseList
+          cases={cases}
+          selected={showSettings ? null : selected}
+          onSelect={(id) => {
+            setSelected(id)
+            setShowSettings(false)
+          }}
+          onRemove={remove}
+        />
+        <footer className="quiet">Version {version}. Files are only read, never run.</footer>
+      </aside>
+      <main>
+        {problems.length > 0 && (
+          <div className="problems" role="alert">
+            <ul>
+              {problems.map((p, i) => (
+                <li key={i}>{clean(p)}</li>
+              ))}
+            </ul>
+            <button onClick={() => setProblems([])}>Close</button>
+          </div>
+        )}
+        {showSettings ? (
+          <Settings onTheme={applyTheme} />
+        ) : (
+          <>
+            <InputPanel busy={adding} onAdd={add} onProblem={problem} />
+            {current ? (
+              <CaseView
+                key={current.id}
+                current={current}
+                details={details?.case.id === current.id ? details : null}
+                onRescan={rescan}
+              />
+            ) : (
+              <p className="empty">
+                {cases.length
+                  ? 'Pick a case on the left, or drop something new.'
+                  : 'Drop a file to see what it is, what it was made with and what it can do.'}
+              </p>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  )
+}
+
+function CaseView(props: {
+  current: Case
+  details: Details | null
+  onRescan: (deep: boolean) => void
+}) {
+  const { current, details, onRescan } = props
+  const busy = current.status === 'queued' || current.status === 'running'
+  return (
+    <>
+      <section className="case-head">
+        <div>
+          <h2>{clean(current.name)}</h2>
+          <p className="quiet">
+            {[clean(current.description), current.size > 0 && size(current.size)].filter(Boolean).join(' · ')}
+          </p>
+          <p className="quiet path">{clean(current.source)}</p>
+        </div>
+        {current.level && (
+          <div className={`verdict ${current.level}`} title={levels[current.level].text}>
+            <strong>{current.score}</strong>
+            <span>{levels[current.level].name}</span>
+          </div>
+        )}
+      </section>
+      <div className="actions">
+        {busy ? (
+          <p role="status" className="working">
+            {current.step ?? 'Waiting for the scan before it'}
+          </p>
+        ) : (
+          <>
+            <button onClick={() => onRescan(false)}>Scan again</button>
+            <button onClick={() => onRescan(true)}>Deep scan</button>
+            <span className="quiet">
+              {current.deep
+                ? 'This was a deep scan.'
+                : 'A deep scan also runs the slow tools. It can take many minutes.'}
+            </span>
+          </>
+        )}
+      </div>
+      {current.error && (
+        <p className="problems" role="alert">
+          {clean(current.error)}
+        </p>
+      )}
+      {details?.report && <FileView report={details.report} busy={busy} deep={current.deep} />}
+      {details?.folder && current.revision > 0 && (
+        <FolderView report={details.folder} busy={busy} deep={current.deep} />
+      )}
+    </>
   )
 }

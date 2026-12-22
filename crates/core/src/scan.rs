@@ -1,6 +1,6 @@
 //! One scan as the command line, Node and Python ask for it.
 
-use crate::{Config, Options, Report, Result, analyze_file, tools};
+use crate::{Config, Options, Report, Result, analyze_file_as, tools};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -63,8 +63,23 @@ impl Scan {
         on_first_look: impl FnOnce(&Report),
         on_tool: &(dyn Fn(&tools::ToolReport) + Sync),
     ) -> Result<Report> {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.run_as(path, &name, on_first_look, on_tool)
+    }
+
+    /// The same, for a file that was saved under another name.
+    pub fn run_as(
+        &self,
+        path: &Path,
+        name: &str,
+        on_first_look: impl FnOnce(&Report),
+        on_tool: &(dyn Fn(&tools::ToolReport) + Sync),
+    ) -> Result<Report> {
         let started = Instant::now();
-        let mut report = analyze_file(path, &self.options)?;
+        let mut report = analyze_file_as(path, name, &self.options)?;
         on_first_look(&report);
         if self.tools {
             report.tools = tools::run_all(path, &report, &self.config, self.deep, on_tool);

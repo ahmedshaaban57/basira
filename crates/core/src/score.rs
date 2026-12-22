@@ -268,7 +268,13 @@ fn program_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
     ]
     .iter()
     .any(|f| has(f));
-    if writes && starts_code {
+    if writes && starts_code && report.identity.is_electron {
+        add(
+            "code_injection",
+            10,
+            "It can write code into another running program. Electron apps contain the Chromium browser, which does this to lock down its own helper programs.".into(),
+        );
+    } else if writes && starts_code {
         add(
             "code_injection",
             25,
@@ -532,6 +538,30 @@ mod tests {
             assert!(reason.points > 0 && reason.text.ends_with('.'));
         }
         assert_eq!(ids(&look("invoice.pdf", &data))[0], "disguised_type");
+    }
+
+    #[test]
+    fn electron_apps_get_fewer_points_for_chromiums_own_sandbox() {
+        let points = |text: &[u8]| {
+            let data = Pe {
+                imports: &[(
+                    "KERNEL32.dll",
+                    &["WriteProcessMemory", "CreateRemoteThread"],
+                )],
+                text,
+                ..Pe::default()
+            }
+            .build();
+            let report = look("app.exe", &data);
+            let reason = report
+                .score
+                .reasons
+                .iter()
+                .find(|r| r.id == "code_injection");
+            reason.unwrap().points
+        };
+        assert_eq!(points(b"plain"), 25);
+        assert_eq!(points(b"Electron loads app.asar"), 10);
     }
 
     #[test]
