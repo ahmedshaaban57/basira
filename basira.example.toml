@@ -15,6 +15,22 @@ theme = 'system'
 normal_seconds = 120
 deep_seconds = 900
 
+# Basira Studio only. The basira command never uses the internet.
+[network]
+# Also allow links that start with http://.
+allow_http = false
+# Ask a second time before a download larger than this many MB.
+ask_over_mb = 50
+
+# Lookups send only a file's SHA-256, never the file. They need your own key.
+[network.virustotal]
+enabled = false
+key = ''
+
+[network.malwarebazaar]
+enabled = false
+key = ''
+
 # Without a path here, Basira looks on PATH and then in C:\Tools.
 # The exceptions are capa-rs and Kuna, which only run when they are named here.
 [tools]

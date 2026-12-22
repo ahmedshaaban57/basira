@@ -33,6 +33,7 @@ pub struct Config {
     /// Colours of Basira Studio.
     pub theme: Theme,
     pub timeouts: Timeouts,
+    pub network: Network,
     pub tools: ToolPaths,
     #[serde(skip)]
     pub search: Search,
@@ -63,6 +64,44 @@ impl Default for Timeouts {
             normal_seconds: 120,
             deep_seconds: 900,
         }
+    }
+}
+
+/// How Basira Studio uses the internet. The engine itself never does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Network {
+    /// Also allow links that start with http://.
+    pub allow_http: bool,
+    /// Ask a second time before a download larger than this many MB.
+    pub ask_over_mb: u64,
+    pub virustotal: Service,
+    pub malwarebazaar: Service,
+}
+
+impl Default for Network {
+    fn default() -> Self {
+        Self {
+            allow_http: false,
+            ask_over_mb: 50,
+            virustotal: Service::default(),
+            malwarebazaar: Service::default(),
+        }
+    }
+}
+
+/// A lookup service. Off until the user switches it on and saves a key.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Service {
+    pub enabled: bool,
+    pub key: String,
+}
+
+impl std::fmt::Debug for Service {
+    /// Keeps the key out of logs and error messages.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Service(enabled: {})", self.enabled)
     }
 }
 

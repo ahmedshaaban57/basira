@@ -19,6 +19,40 @@ export interface Case {
   level: Level | null
   error: string | null
   revision: number
+  /** Only for downloads. */
+  origin?: { url: string; final_url: string; checksum: 'match' | 'mismatch' | 'not_given' } | null
+}
+
+export type Source = 'winget' | 'npm' | 'pypi' | 'crates' | 'nuget' | 'github'
+
+export interface Offer {
+  url: string
+  host: string
+  name: string
+  size: number | null
+  checksum: { kind: 'sha256' | 'sha512'; hex: string } | null
+}
+
+export interface Package {
+  source: Source
+  id: string
+  name: string
+  publisher: string
+  version: string
+  description: string
+}
+
+export interface PackageFiles {
+  package: Package
+  files: Offer[]
+}
+
+export type LookupService = 'virustotal' | 'malwarebazaar'
+
+export interface LookupAnswer {
+  known: boolean
+  bad: boolean
+  message: string
 }
 
 export interface ToolReport {
@@ -153,6 +187,7 @@ export interface Config {
   theme: 'system' | 'light' | 'dark'
   timeouts: { normal_seconds: number; deep_seconds: number }
   tools: Record<string, string | null>
+  network: { allow_http: boolean; ask_over_mb: number } & Record<LookupService, { enabled: boolean; key: string }>
 }
 
 export const api = {
@@ -165,4 +200,10 @@ export const api = {
   settings: () => invoke<{ path: string | null; config: Config }>('get_settings'),
   saveSettings: (config: Config) => invoke<void>('save_settings', { config }),
   tools: () => invoke<ToolReport[]>('tool_status'),
+  lookAtLink: (link: string) => invoke<Offer>('look_at_link', { link }),
+  searchName: (source: Source, name: string) => invoke<Package[]>('search_name', { source, name }),
+  listFiles: (chosen: Package) => invoke<PackageFiles>('list_files', { package: chosen }),
+  download: (offer: Offer) => invoke<Case>('download', { offer }),
+  stopDownload: () => invoke<void>('stop_download'),
+  lookUp: (id: string, service: LookupService) => invoke<LookupAnswer>('look_up', { id, service }),
 }

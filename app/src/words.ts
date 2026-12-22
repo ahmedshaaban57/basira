@@ -1,10 +1,36 @@
 // Plain-English names and explanations.
-import type { Level } from './api'
+import type { Level, LookupService, Source } from './api'
 
 export const levels: Record<Level, { name: string; text: string }> = {
   low: { name: 'Low risk', text: 'Basira found little that looks dangerous. That is not proof that it is safe.' },
   medium: { name: 'Medium risk', text: 'Some things here deserve a closer look before you trust it.' },
   high: { name: 'High risk', text: 'Several things here are typical of dangerous files. Do not run it.' },
+}
+
+export const sources: Record<Source, { name: string; example: string; text: string }> = {
+  winget: {
+    name: 'Windows apps (winget)',
+    example: 'obsidian',
+    text: "Microsoft's list of Windows apps. winget may first refresh its own list, about 5 MB.",
+  },
+  npm: { name: 'JavaScript (npm)', example: 'left-pad', text: 'Packages for JavaScript.' },
+  pypi: {
+    name: 'Python (PyPI)',
+    example: 'requests',
+    text: 'Packages for Python. PyPI has no search, so type the exact name.',
+  },
+  crates: { name: 'Rust (crates.io)', example: 'serde', text: 'Packages for Rust.' },
+  nuget: { name: '.NET (NuGet)', example: 'newtonsoft.json', text: 'Packages for .NET.' },
+  github: {
+    name: 'GitHub releases',
+    example: 'owner/repo',
+    text: 'Files that a GitHub project offers for download.',
+  },
+}
+
+export const lookups: Record<LookupService, { name: string; text: string }> = {
+  virustotal: { name: 'VirusTotal', text: 'shows what about 70 virus scanners say about a file.' },
+  malwarebazaar: { name: 'MalwareBazaar', text: 'is a public list of known malware files.' },
 }
 
 export const importGroups: Record<string, { name: string; text: string }> = {

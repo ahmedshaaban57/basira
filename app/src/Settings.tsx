@@ -1,7 +1,7 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
-import { api, type Config, type ToolReport } from './api'
-import { clean, toolName, toolPurpose, toolStatus } from './words'
+import { api, type Config, type LookupService, type ToolReport } from './api'
+import { clean, lookups, toolName, toolPurpose, toolStatus } from './words'
 
 const paths: { key: string; name: string; folder?: boolean }[] = [
   { key: 'diec_path', name: 'Detect It Easy (diec.exe)' },
@@ -46,6 +46,8 @@ export function Settings(props: { onTheme: (theme: Config['theme']) => void }) {
   }
   const setPath = (key: string, value: string) =>
     change({ tools: { ...config.tools, [key]: value || null } })
+  const setNetwork = (part: Partial<Config['network']>) =>
+    change({ network: { ...config.network, ...part } })
   const pick = async (directory: boolean, use: (path: string) => void) => {
     const picked = await open({ directory }).catch((e) => setMessage(String(e)))
     if (typeof picked === 'string') use(picked)
@@ -126,6 +128,61 @@ export function Settings(props: { onTheme: (theme: Config['theme']) => void }) {
         >
           Add a folder
         </button>
+      </section>
+      <section>
+        <h3>Internet</h3>
+        <p className="quiet">Basira goes online only when you press a button for it.</p>
+        <label>
+          Ask twice before a download over this many MB
+          <input
+            type="number"
+            min={0}
+            value={config.network.ask_over_mb}
+            onChange={(e) => setNetwork({ ask_over_mb: Math.max(0, Math.trunc(Number(e.target.value))) })}
+          />
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={config.network.allow_http}
+            onChange={(e) => setNetwork({ allow_http: e.target.checked })}
+          />
+          Also allow http links. Others on the way can read and change such downloads.
+        </label>
+        <p className="quiet">
+          These services need your own free key. Basira sends them a file's SHA-256 only, never the file. The
+          key is saved as plain text in the settings file.
+        </p>
+        {(Object.keys(lookups) as LookupService[]).map((service) => {
+          const { name, text } = lookups[service]
+          const set = (part: { enabled?: boolean; key?: string }) =>
+            setNetwork({ [service]: { ...config.network[service], ...part } })
+          return (
+            <div key={service}>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.network[service].enabled}
+                  onChange={(e) => set({ enabled: e.target.checked })}
+                />
+                <span>
+                  Use {name}. It {text}
+                </span>
+              </label>
+              {config.network[service].enabled && (
+                <label>
+                  {name} key
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={config.network[service].key}
+                    onChange={(e) => set({ key: e.target.value })}
+                  />
+                </label>
+              )}
+            </div>
+          )
+        })}
       </section>
       <section>
         <h3>Outside tools</h3>

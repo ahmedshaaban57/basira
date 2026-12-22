@@ -464,3 +464,33 @@ details > ul {
 .settings select {
   width: 180px;
 }
+
+.online {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.online .wide {
+  flex: 1;
+  min-width: 220px;
+}
+.online [role='alert'] {
+  color: var(--high);
+}
+.offer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.offer .check {
+  display: flex;
+  gap: 8px;
+}

@@ -124,6 +124,12 @@ Drop a file or a folder on it, or use the Browse buttons. A file is copied to
 where it is. Nothing you add is ever opened or run. Removing a case deletes
 Basira's copy and reports, never your original.
 
+"Paste a link" and "Type a name" (winget, npm, PyPI, crates.io, NuGet, GitHub
+releases) show the size first and download only when you press Download. The
+most is 500 MB. When the site gives a checksum, Basira checks the file and
+warns if it is different. VirusTotal and MalwareBazaar are off until you add
+your own key in Settings, and they get a file's SHA-256 only, never the file.
+
 ## Settings
 
 Basira finds most tools by itself. To name tools or rule folders, copy

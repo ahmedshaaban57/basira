@@ -2,7 +2,7 @@ import { emit } from '@tauri-apps/api/event'
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import type { Case, Details, Report } from './api'
+import type { Case, Details, Offer, Report } from './api'
 import { App } from './App'
 
 const id = 'a'.repeat(64)
@@ -107,17 +107,25 @@ let calls: { cmd: string; args: any }[]
 let cases: Case[]
 let config: any
 let picked: string | string[]
+let offer: Offer
 
 beforeEach(() => {
   calls = []
   cases = [file, folder]
   picked = ['C:\\new.exe']
+  offer = { url: 'https://x.y/a.exe', host: 'x.y', name: 'a.exe', size: 3 * 1024 * 1024, checksum: null }
   config = {
     deep: false,
     rule_folders: ['C:\\rules'],
     theme: 'system',
     timeouts: { normal_seconds: 120, deep_seconds: 900 },
     tools: {},
+    network: {
+      allow_http: false,
+      ask_over_mb: 50,
+      virustotal: { enabled: false, key: '' },
+      malwarebazaar: { enabled: false, key: '' },
+    },
   }
   mockWindows('main')
   mockIPC(
@@ -159,6 +167,17 @@ beforeEach(() => {
           return { ...file, status: 'queued', deep: args.deep }
         case 'get_settings':
           return { path: 'C:\\basira.toml', config }
+        case 'look_at_link':
+          if (args.link.startsWith('http:')) throw 'This link uses http.'
+          return offer
+        case 'search_name':
+          return [{ source: args.source, id: 'A.B', name: 'Bee', publisher: 'A', version: '1', description: '' }]
+        case 'list_files':
+          return { package: args.package, files: [offer, { ...offer, url: 'https://x.y/b', name: 'b.zip' }] }
+        case 'download':
+          return { ...file, origin: { url: offer.url, final_url: offer.url, checksum: 'mismatch' } }
+        case 'look_up':
+          return { known: true, bad: false, message: 'None of 60 scanners calls it dangerous.' }
         case 'tool_status':
           return []
         case 'save_settings':
@@ -239,6 +258,69 @@ test('removing a case asks first', async () => {
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Remove' })))
   expect(calls.find((c) => c.cmd === 'remove_case')?.args.id).toBe(id)
   expect(screen.queryByRole('button', { name: 'Remove tool.exe' })).toBeNull()
+})
+
+const asked = (cmd: string) => calls.filter((c) => c.cmd === cmd)
+
+test('a link shows its size first, and a wrong checksum gives a warning', async () => {
+  cases = []
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Paste a link' }))
+  const box = screen.getByLabelText('Link to a file')
+  fireEvent.change(box, { target: { value: 'http://x.y/a.exe' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Check the link' }))
+  expect(await screen.findByText('This link uses http.')).toBeTruthy()
+  fireEvent.change(box, { target: { value: offer.url } })
+  fireEvent.click(screen.getByRole('button', { name: 'Check the link' }))
+  const button = await screen.findByRole('button', { name: 'Download 3.0 MB' })
+  expect(asked('download')).toEqual([])
+  fireEvent.click(button)
+  expect(await screen.findByText(/not the one the site promised/)).toBeTruthy()
+  expect(asked('download')[0].args.offer).toEqual(offer)
+})
+
+test('large and unknown sizes need a second yes', async () => {
+  for (const size of [60 * 1024 * 1024, null]) {
+    offer.size = size
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Paste a link' }))
+    fireEvent.change(screen.getByLabelText('Link to a file'), { target: { value: offer.url } })
+    fireEvent.click(screen.getByRole('button', { name: 'Check the link' }))
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: /^Download/ })
+    expect(button.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(button.disabled).toBe(false)
+    cleanup()
+  }
+  expect(asked('download')).toEqual([])
+})
+
+test('a name leads to a list, then to its files', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Type a name' }))
+  expect(screen.getByText(/drop the APK file instead/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Where to look'), { target: { value: 'github' } })
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'a/b' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose Bee' }))
+  fireEvent.change(await screen.findByLabelText('File'), { target: { value: 'https://x.y/b' } })
+  expect(await screen.findByRole('button', { name: 'Download 3.0 MB' })).toBeTruthy()
+  expect(asked('search_name')[0].args).toEqual({ source: 'github', name: 'a/b' })
+  expect(asked('download')).toEqual([])
+})
+
+test('lookups are off by default and only run on a press', async () => {
+  await openCase(/^tool\.exe/)
+  expect(await screen.findByText(/are switched off/)).toBeTruthy()
+  cleanup()
+  config.network.virustotal = { enabled: true, key: 'k' }
+  await openCase(/^tool\.exe/)
+  const button = await screen.findByRole('button', { name: 'Ask VirusTotal' })
+  expect(screen.getByText('Sent: SHA-256 only')).toBeTruthy()
+  expect(asked('look_up')).toEqual([])
+  fireEvent.click(button)
+  expect(await screen.findByText(/None of 60 scanners/)).toBeTruthy()
+  expect(asked('look_up')[0].args).toEqual({ id, service: 'virustotal' })
 })
 
 test('settings are saved, and mistakes are explained', async () => {

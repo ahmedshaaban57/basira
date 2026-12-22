@@ -34,6 +34,23 @@ pub enum Status {
     Failed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Checked {
+    Match,
+    Mismatch,
+    /// The site named no checksum.
+    NotGiven,
+}
+
+/// Where a download came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    pub url: String,
+    pub final_url: String,
+    pub checksum: Checked,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Case {
     /// The file's SHA-256, or `folder-` and a hash of the folder's path.
@@ -55,15 +72,18 @@ pub struct Case {
     pub error: Option<String>,
     /// Goes up each time a new report is saved.
     pub revision: u32,
+    /// Only for downloads.
+    #[serde(default)]
+    pub origin: Option<Origin>,
 }
 
 impl Case {
-    fn new(id: String, kind: Kind, name: String, source: &Path, size: u64) -> Self {
+    fn new(id: String, kind: Kind, name: String, source: String, size: u64) -> Self {
         Self {
             id,
             kind,
             name,
-            source: source.display().to_string(),
+            source,
             size,
             added: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -76,6 +96,7 @@ impl Case {
             level: None,
             error: None,
             revision: 0,
+            origin: None,
         }
     }
 }
@@ -201,18 +222,22 @@ impl Store {
             || path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
-        let case = Case::new(id, Kind::Folder, name, &path, 0);
+        let case = Case::new(id, Kind::Folder, name, path.display().to_string(), 0);
         fs::create_dir_all(self.folder(&case.id)?).map_err(|e| e.to_string())?;
         self.save(&case)?;
         Ok((case, true))
     }
 
-    fn add_file(&self, path: &Path) -> Result<(Case, bool)> {
+    /// A fresh name for a file that is still arriving.
+    pub fn incoming(&self) -> PathBuf {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let incoming = self
-            .root
-            .join(format!("incoming-{}-{number}.tmp", std::process::id()));
+        self.root
+            .join(format!("incoming-{}-{number}.tmp", std::process::id()))
+    }
+
+    fn add_file(&self, path: &Path) -> Result<(Case, bool)> {
+        let incoming = self.incoming();
         let result = self.copy_in(path, &incoming);
         // Already moved into its case when everything went well.
         let _ = remove_file(&incoming);
@@ -240,22 +265,55 @@ impl Store {
         }
         drop(to);
         let id = hex(&hash.finalize());
-        let sample = self.sample(&id)?;
-        if let Ok(case) = self.load(&id)
-            && sample.is_file()
-        {
-            return Ok((case, false));
-        }
-        fs::create_dir_all(self.folder(&id)?).map_err(problem)?;
-        fs::rename(incoming, &sample).map_err(problem)?;
-        let mut permissions = fs::metadata(&sample).map_err(problem)?.permissions();
-        permissions.set_readonly(true);
-        fs::set_permissions(&sample, permissions).map_err(problem)?;
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let case = Case::new(id, Kind::File, name, path, size);
+        let case = Case::new(id, Kind::File, name, path.display().to_string(), size);
+        self.keep(incoming, case)
+    }
+
+    /// Turns a finished download into a case. Windows gets the usual mark for
+    /// files from the internet, so it stays careful with the copy as well.
+    pub fn adopt(
+        &self,
+        incoming: &Path,
+        id: &str,
+        name: &str,
+        size: u64,
+        origin: Origin,
+    ) -> Result<(Case, bool)> {
+        #[cfg(windows)]
+        {
+            let mut mark = incoming.as_os_str().to_owned();
+            mark.push(":Zone.Identifier");
+            fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n")
+                .map_err(|e| format!("Could not mark the download: {}", explain(&e)))?;
+        }
+        let mut case = Case::new(id.into(), Kind::File, name.into(), origin.url.clone(), size);
+        case.origin = Some(origin.clone());
+        let (mut case, new) = self.keep(incoming, case)?;
+        if !new {
+            // The same file as before, but this download may carry a warning.
+            case.origin = Some(origin);
+            self.save(&case)?;
+        }
+        Ok((case, new))
+    }
+
+    fn keep(&self, incoming: &Path, case: Case) -> Result<(Case, bool)> {
+        let problem = |e: io::Error| format!("Could not save {}: {}", case.name, explain(&e));
+        let sample = self.sample(&case.id)?;
+        if let Ok(known) = self.load(&case.id)
+            && sample.is_file()
+        {
+            return Ok((known, false));
+        }
+        fs::create_dir_all(self.folder(&case.id)?).map_err(problem)?;
+        fs::rename(incoming, &sample).map_err(problem)?;
+        let mut permissions = fs::metadata(&sample).map_err(problem)?.permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&sample, permissions).map_err(problem)?;
         self.save(&case)?;
         Ok((case, true))
     }
@@ -276,7 +334,7 @@ impl Store {
 
 /// Windows refuses to delete a read-only file.
 #[allow(clippy::permissions_set_readonly_false)]
-fn remove_file(path: &Path) -> io::Result<()> {
+pub fn remove_file(path: &Path) -> io::Result<()> {
     let mut permissions = fs::metadata(path)?.permissions();
     if permissions.readonly() {
         permissions.set_readonly(false);
@@ -285,7 +343,7 @@ fn remove_file(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
-fn explain(error: &io::Error) -> String {
+pub fn explain(error: &io::Error) -> String {
     match error.raw_os_error() {
         // ERROR_VIRUS_INFECTED and ERROR_VIRUS_DELETED
         Some(225 | 226) => {

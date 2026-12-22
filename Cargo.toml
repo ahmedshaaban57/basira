@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 anstream = "1.0"
+base64 = "0.23"
 basira-core = { path = "crates/core" }
 clap = { version = "4.6", features = ["derive"] }
 goblin = "0.10"

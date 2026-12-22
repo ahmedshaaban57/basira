@@ -74,6 +74,10 @@ export function App() {
     [problem, putCase],
   )
 
+  const open = (c: Case) => {
+    putCase(c)
+    setSelected(c.id)
+  }
   const rescan = (deep: boolean) => {
     if (current) api.rescan(current.id, deep).then(putCase, problem)
   }
@@ -120,7 +124,7 @@ export function App() {
           <Settings onTheme={applyTheme} />
         ) : (
           <>
-            <InputPanel busy={adding} onAdd={add} onProblem={problem} />
+            <InputPanel busy={adding} onAdd={add} onCase={open} onProblem={problem} />
             {current ? (
               <CaseView
                 key={current.id}
@@ -183,6 +187,15 @@ function CaseView(props: {
           </>
         )}
       </div>
+      {current.origin?.checksum === 'mismatch' && (
+        <p className="problems" role="alert">
+          Warning: this file is not the one the site promised. Its checksum is different, so it may have been
+          changed or damaged. Do not run it.
+        </p>
+      )}
+      {current.origin?.checksum === 'match' && (
+        <p className="quiet">The checksum matches, so the file arrived exactly as the site describes it.</p>
+      )}
       {current.error && (
         <p className="problems" role="alert">
           {clean(current.error)}

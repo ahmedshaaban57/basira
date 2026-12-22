@@ -101,3 +101,26 @@
 - Electron apps got 30 points (medium) because Chromium's own sandbox writes into its helper programs. That reason now gives 10 points instead of 25 in Electron apps, so Obsidian scores 15 (low).
 - "Paste a link" and "Type a name" are visible but switched off until phase 5. Feature finder, Compare and Report say that they come in phase 6.
 - Saving on the Settings page writes the settings file new, so comments in it are lost. The previous file stays beside it as `basira.toml.bak`.
+
+## Phase 5, link and name inputs (2026-12-22)
+
+**Built:** "Paste a link" and "Type a name" in Basira Studio, the "Internet" part of Settings, and optional VirusTotal and MalwareBazaar lookups. The code is in `net.rs`, `names.rs` and `lookup.rs` in `app/src-tauri/src`, and `app/src/Online.tsx`.
+
+**Tests:** the full run of `scripts/test.ps1` passed every step: 109 passed, 0 failed (core 63, cli 5, studio Rust 22, studio screens 11, Node 4, Python 4).
+
+**Tried for real**, in the release build with a pretend website on this laptop: checking a link sent only a HEAD request; a 60 MB file needed the second yes; Stop ended the download and left nothing behind; a 3 MB file was saved read-only with the internet mark (ZoneId=3) and scanned.
+
+**Not tried:** any real website, to save Ahmed's data. The package sites and both lookup services were tested with made-up answers. The winget part reads winget's printed text, and that text was made up from its known layout, so it is the likeliest to need a fix on first real use.
+
+**Not confirmed in the official pages:** npm's `dist.integrity`, crates.io's `crate_size` and `checksum`, NuGet's registration address, VirusTotal's `last_analysis_stats` names and MalwareBazaar's `ok` answer. If a size or checksum is missing, Basira says so and still works.
+
+**Choices made**
+- "Ask before any download over N MB" is a second yes: every download shows its size and waits for a press, and larger or unknown sizes also need a tick.
+- A download stops when the file gets larger than the size that was shown.
+- A public link that leads to an address inside the home network is refused.
+- A file with a wrong checksum is kept for study, with a red warning.
+- winget may refresh its own list (about 5 MB) before a search. Basira can't prevent that, so the screen says it.
+- winget cuts long ids in its table. Such results are left out, because they can't be looked up.
+- PyPI has no search, so only an exact name works there.
+- The lookup keys are saved as plain text in `basira.toml`, and the Settings page says so.
+- The encryption library `ring` stays, although rustls marks it as old for lacking post-quantum key exchange. The replacement needs extra build tools.

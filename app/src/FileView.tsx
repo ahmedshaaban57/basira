@@ -1,5 +1,5 @@
-import { useDeferredValue, useMemo, useState } from 'react'
-import type { Report, Section, Structure } from './api'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { api, type Config, type LookupService, type Report, type Section, type Structure } from './api'
 import { Later, RawTool, Tabs, Tool } from './Tabs'
 import {
   clean,
@@ -8,6 +8,7 @@ import {
   hex,
   importGroups,
   levels,
+  lookups,
   PACKED,
   size,
   stringKinds,
@@ -107,7 +108,46 @@ function Overview({ report }: { report: Report }) {
           </p>
         )}
       </section>
+      <Lookups sha256={hashes.sha256} />
     </>
+  )
+}
+
+function Lookups({ sha256 }: { sha256: string }) {
+  const [network, setNetwork] = useState<Config['network'] | null>(null)
+  const [answers, setAnswers] = useState<Partial<Record<LookupService, string>>>({})
+  useEffect(() => {
+    api.settings().then(
+      (s) => setNetwork(s.config.network),
+      () => {},
+    )
+  }, [])
+  if (!network) return null
+  const on = (Object.keys(lookups) as LookupService[]).filter((s) => network[s].enabled && network[s].key)
+  const put = (service: LookupService, text: string) => setAnswers((all) => ({ ...all, [service]: text }))
+  const ask = (service: LookupService) => {
+    put(service, 'Asking...')
+    api.lookUp(sha256, service).then(
+      (a) => put(service, a.message),
+      (e) => put(service, String(e)),
+    )
+  }
+  return (
+    <section>
+      <h3>Ask others about this file</h3>
+      {!on.length && (
+        <p className="quiet">
+          VirusTotal and MalwareBazaar are switched off. You can switch them on in Settings with your own key.
+        </p>
+      )}
+      {on.map((service) => (
+        <div key={service} className="row">
+          <button onClick={() => ask(service)}>Ask {lookups[service].name}</button>
+          <span className="quiet">Sent: SHA-256 only</span>
+          <span role="status">{clean(answers[service] ?? '')}</span>
+        </div>
+      ))}
+    </section>
   )
 }
 

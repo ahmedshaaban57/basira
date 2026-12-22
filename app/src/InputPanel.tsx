@@ -1,14 +1,23 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
+import type { Case } from './api'
+import { LinkForm, NameForm } from './Online'
 
 export function InputPanel(props: {
   busy: boolean
   onAdd: (paths: string[]) => void
+  onCase: (c: Case) => void
   onProblem: (e: unknown) => void
 }) {
   const { busy, onAdd, onProblem } = props
   const [over, setOver] = useState(false)
+  const [online, setOnline] = useState<'link' | 'name' | null>(null)
+  const toggle = (what: 'link' | 'name') => setOnline(online === what ? null : what)
+  const done = (c: Case) => {
+    setOnline(null)
+    props.onCase(c)
+  }
 
   useEffect(() => {
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
@@ -38,13 +47,15 @@ export function InputPanel(props: {
         <button disabled={busy} onClick={() => browse(true)}>
           Browse folders
         </button>
-        <button disabled title="Coming in the next phase">
+        <button aria-expanded={online === 'link'} onClick={() => toggle('link')}>
           Paste a link
         </button>
-        <button disabled title="Coming in the next phase">
+        <button aria-expanded={online === 'name'} onClick={() => toggle('name')}>
           Type a name
         </button>
       </div>
+      {online === 'link' && <LinkForm onCase={done} />}
+      {online === 'name' && <NameForm onCase={done} />}
     </section>
   )
 }

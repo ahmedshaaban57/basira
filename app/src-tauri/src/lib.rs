@@ -2,15 +2,21 @@
 
 mod cases;
 mod jobs;
+mod lookup;
+mod names;
+mod net;
 
 use basira_core::Config;
 use basira_core::tools::{self, ToolReport};
 use cases::{Case, Details, Result, Status, Store};
 use jobs::Rules;
+use names::{Files, Package, Sites, Source};
+use net::{Net, Offer};
 use serde::Serialize;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
@@ -18,6 +24,8 @@ struct Studio {
     store: Store,
     queue: UnboundedSender<String>,
     rules: Arc<Rules>,
+    downloading: AtomicBool,
+    stop_download: AtomicBool,
     /// Held while the app is open, so a second window knows about the first.
     _lock: Option<File>,
 }
@@ -154,6 +162,75 @@ async fn tool_status() -> Result<Vec<ToolReport>> {
     background(|| Ok(tools::status(&Config::load().map_err(|e| e.to_string())?))).await
 }
 
+fn load_config() -> Result<Config> {
+    Config::load().map_err(|e| e.to_string())
+}
+
+fn network() -> Result<Net> {
+    Net::new(load_config()?.network.allow_http)
+}
+
+/// Asks a site how large a file is. Downloads nothing.
+#[tauri::command]
+async fn look_at_link(link: String) -> Result<Offer> {
+    network()?.look(&link).await
+}
+
+#[tauri::command]
+async fn search_name(source: Source, name: String) -> Result<Vec<Package>> {
+    names::search(&network()?, &Sites::default(), source, &name).await
+}
+
+#[tauri::command]
+async fn list_files(package: Package) -> Result<Files> {
+    names::files(&network()?, &Sites::default(), package).await
+}
+
+/// Runs only after the user pressed Download and saw the size.
+#[tauri::command]
+async fn download(app: AppHandle, studio: State<'_, Studio>, offer: Offer) -> Result<Case> {
+    let config = load_config()?;
+    let net = Net::new(config.network.allow_http)?;
+    if studio.downloading.swap(true, Ordering::SeqCst) {
+        return Err("Another download is still running.".into());
+    }
+    studio.stop_download.store(false, Ordering::SeqCst);
+    let shown = std::sync::atomic::AtomicU64::new(0);
+    let outcome = net
+        .fetch(&studio.store, &offer, &studio.stop_download, &|size| {
+            // A step for every 256 KB is plenty for the screen.
+            let step = size / (256 * 1024);
+            if shown.swap(step, Ordering::Relaxed) != step {
+                let _ = app.emit("download", size);
+            }
+        })
+        .await;
+    studio.downloading.store(false, Ordering::SeqCst);
+    let case = match outcome? {
+        (case, false) if case.status != Status::Failed => case,
+        (case, _) => studio.enqueue(case, config.deep)?,
+    };
+    let _ = app.emit("case", &case);
+    Ok(case)
+}
+
+#[tauri::command]
+fn stop_download(studio: State<'_, Studio>) {
+    studio.stop_download.store(true, Ordering::SeqCst);
+}
+
+/// Sends a file's SHA-256 to a lookup service, never the file.
+#[tauri::command]
+async fn look_up(id: String, service: lookup::Service) -> Result<lookup::Answer> {
+    let config = load_config()?.network;
+    let settings = match service {
+        lookup::Service::Virustotal => &config.virustotal,
+        lookup::Service::Malwarebazaar => &config.malwarebazaar,
+    };
+    // These services only speak https.
+    lookup::ask(&Net::new(false)?, service, settings, &id).await
+}
+
 /// Loads the YARA rules early, so the first scan doesn't have to wait for them.
 fn warm_up(rules: Arc<Rules>, config: Config) {
     std::thread::spawn(move || rules.get(&config.rule_folders));
@@ -223,6 +300,8 @@ pub fn run() {
                 store,
                 queue,
                 rules,
+                downloading: AtomicBool::new(false),
+                stop_download: AtomicBool::new(false),
                 _lock: lock,
             });
             Ok(())
@@ -236,7 +315,13 @@ pub fn run() {
             remove_case,
             get_settings,
             save_settings,
-            tool_status
+            tool_status,
+            look_at_link,
+            search_name,
+            list_files,
+            download,
+            stop_download,
+            look_up
         ])
         .run(tauri::generate_context!())
         .expect("Basira Studio could not start");
