@@ -10,3 +10,4 @@ app/src-tauri/gen/
 __pycache__/
 *.pyd
 basira.local.toml
+other-app/

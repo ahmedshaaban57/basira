@@ -135,6 +135,10 @@ Open it:
 .\target\release\basira-studio.exe
 ```
 
+To make a setup file (about 10 MB, in `target\release\bundle\nsis`), leave out
+`--no-bundle`. The first time, this downloads about 2.5 MB of installer tools into
+`target\.tauri`.
+
 Drop a file or a folder on it, or use the Browse buttons. A file is copied to
 `%LOCALAPPDATA%\Basira\cases` as a read-only `sample.bin`; a folder is only read
 where it is. Nothing you add is ever opened or run. Removing a case deletes

@@ -159,3 +159,13 @@
 - capa and REA got the same arguments as Basira gives them, so both sides do the same work.
 - Runs over 300 s are stopped and not repeated.
 - Memory is what the program and all its helpers had reserved together, measured with a Windows job object.
+
+## Installer, backup and test of the results (2026-12-22)
+
+**Installer:** Ahmed approved the NSIS tools. `Basira Studio_0.1.0_x64-setup.exe` is 9.93 MB. It installs for one user and needs no administrator. It has no digital signature, so Windows may warn about an unknown publisher. It was built and scanned, but not installed. The tools stay in `target/.tauri`.
+
+**Backup:** Ahmed asked for a copy on GitHub. The private repository is `ahmedshaaban57/basira`, branch `basira-dev`. The history was checked for passwords and keys first; none were found.
+
+**Test of the results:** see `docs/AUDIT-2026-12-22.md`. Facts about files are reliable; the prompt for an AI, the recognition of Go, Rust, Qt and Tauri apps, and the score of security tools are weak. Nothing was changed, because Ahmed asked to hear the findings first.
+
+**Tests:** 135 passed, 0 failed.

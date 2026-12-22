@@ -16,6 +16,10 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "useLocalToolsDir": true,
+    "publisher": "Ahmed Shaaban",
+    "copyright": "Copyright (c) 2026 Ahmed Shaaban, MIT licence",
+    "licenseFile": "../../LICENSE",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"]
   }
 }
