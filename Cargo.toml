@@ -30,7 +30,7 @@ sha1 = "0.11"
 sha2 = "0.11"
 tempfile = "3.27"
 thiserror = "2"
-tlsh2 = "1.1"
+tlsh2 = { version = "1.1", features = ["diff"] }
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "process", "sync", "time", "fs", "io-util"] }
 toml = "1.2"
 walkdir = "3.1"

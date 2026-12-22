@@ -3,7 +3,7 @@ use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
-use tlsh2::TlshDefaultBuilder;
+use tlsh2::{TlshDefault, TlshDefaultBuilder};
 
 pub struct Digests {
     md5: String,
@@ -64,9 +64,34 @@ pub fn hash(data: &[u8], whole_file: Option<Digests>) -> Hashes {
     }
 }
 
+/// How different two files are, from their TLSH fingerprints. 0 is the closest,
+/// and below about 70 they usually have much in common. `None` when a fingerprint is damaged.
+pub fn tlsh_distance(a: &str, b: &str) -> Option<u32> {
+    let parse = |text: &str| text.parse::<TlshDefault>().ok();
+    parse(a)?.diff(&parse(b)?, true).try_into().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn similar_files_have_a_small_distance() {
+        let lines = |n: u32| -> Vec<u8> {
+            (0..n)
+                .flat_map(|i| format!("line {i} of the text\n").into_bytes())
+                .collect()
+        };
+        let print = |data: &[u8]| hash(data, None).tlsh.unwrap();
+        let first = print(&lines(300));
+        assert_eq!(tlsh_distance(&first, &first), Some(0));
+        assert!(tlsh_distance(&first, &print(&lines(290))).unwrap() < 70);
+        let other: Vec<u8> = (0..9000u32).map(|i| (i * i % 251) as u8).collect();
+        assert!(tlsh_distance(&first, &print(&other)).unwrap() > 150);
+        for broken in ["", "T1", "T1zz", &"é".repeat(36)] {
+            assert_eq!(tlsh_distance(&first, broken), None);
+        }
+    }
 
     #[test]
     fn known_values_match() {

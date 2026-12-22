@@ -5,10 +5,11 @@ import os as _os
 from typing import Any, Optional, Union
 
 from ._native import analyze_file_json as _analyze_file_json
+from ._native import tlsh_distance
 from ._native import tool_status_json as _tool_status_json
 from ._native import version
 
-__all__ = ["analyze_file", "tool_status", "version"]
+__all__ = ["analyze_file", "tlsh_distance", "tool_status", "version"]
 __version__ = version()
 
 

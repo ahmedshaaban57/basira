@@ -32,6 +32,13 @@ class BasiraTest(unittest.TestCase):
             self.assertEqual(report["yara"]["matches"][0]["rule"], "Found")
             self.assertEqual(report["tools"], [])
 
+    def test_tlsh_distance(self):
+        path = self.write("long.txt", "".join(f"line {i} of the text\n" for i in range(300)))
+        tlsh = basira.analyze_file(path, {"tools": False, "config": self.config})["hashes"]["tlsh"]
+        self.assertEqual(basira.tlsh_distance(tlsh, tlsh), 0)
+        with self.assertRaisesRegex(ValueError, "TLSH"):
+            basira.tlsh_distance(tlsh, "nothing")
+
     def test_problems_raise_the_right_errors(self):
         options = {"tools": False, "config": self.config}
         with self.assertRaises(FileNotFoundError):

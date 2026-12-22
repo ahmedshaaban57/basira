@@ -43,6 +43,13 @@ mod _native {
         text(&py.detach(|| scan(&path, &request)).map_err(failed)?)
     }
 
+    /// How different two files are, from their TLSH fingerprints: 0 is the closest.
+    #[pyfunction]
+    fn tlsh_distance(a: &str, b: &str) -> PyResult<u32> {
+        basira_core::hashes::tlsh_distance(a, b)
+            .ok_or_else(|| PyValueError::new_err("not a TLSH fingerprint"))
+    }
+
     #[pyfunction]
     fn tool_status_json(py: Python<'_>, options: &str) -> PyResult<String> {
         let config = request(options)?.load_config().map_err(failed)?;

@@ -169,3 +169,19 @@
 **Test of the results:** see `docs/AUDIT-2026-12-22.md`. Facts about files are reliable; the prompt for an AI, the recognition of Go, Rust, Qt and Tauri apps, and the score of security tools are weak. Nothing was changed, because Ahmed asked to hear the findings first.
 
 **Tests:** 135 passed, 0 failed.
+
+## Phase 7: the link with the other app (2026-12-22)
+
+**Copy:** the other app's branch `other-app-claude-rust` (da1eb7a) was cloned from GitHub into `other-app/`, about 1.5 MB. That folder is ignored by Basira's git. The work is on the local branch `basira-link` and was not pushed. the other app's Python environment was copied from `other-app` (read only), so nothing was downloaded and the other app's own folder can move.
+
+**Built in the other app:** `other-app/scanner/basira_link.py` and the switch `use_basira`, off by default. `docs/BASIRA.md` in the other app explains it. **Built in Basira:** `tlsh_distance` in the Python package.
+
+**Choices**
+- Findings from Basira have 0 points and are left out of `strength.level`, which decides freezing and quarantine. At most they turn "clean" into "suspicious".
+- A signed program that looks like a flagged one only gets a note. Among 628 harmless programs, 160 had a look-alike in another app, but only 9 of those had no signature.
+- Files flagged only for looking alike are not stored, so the mark can't spread.
+- Basira's own rule folders are not used unless `basira.rules` names them, because rules are compiled again for every file.
+
+**Measured:** 430 real files gave the same verdicts, points and proof with the switch off and on, at about 20 ms more for each file.
+
+**Tests:** the other app 787 passed, 0 failed, 19 skipped (759 passed before the change; the 28 new ones are for the link), the same with its Rust and its Python engine. Basira 137 passed, 0 failed.
