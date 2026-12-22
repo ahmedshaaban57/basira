@@ -174,6 +174,7 @@ pub fn tool(report: &ToolReport) {
     let (colour, status) = match report.status {
         Status::Ok => (GREEN, "ok"),
         Status::NotInstalled => (DIM, "not installed"),
+        Status::Skipped => (DIM, "left out"),
         Status::Timeout => (YELLOW, "too slow"),
         Status::Failed => (RED, "failed"),
     };
@@ -182,6 +183,8 @@ pub fn tool(report: &ToolReport) {
         "rea" => "REA",
         "rea_analyze" => "REA deep",
         "floss" => "FLOSS",
+        "7zip" => "7-Zip",
+        "rea_managed" => "REA .NET",
         "kuna" => "Kuna",
         other => other,
     };

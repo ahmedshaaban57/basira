@@ -11,3 +11,4 @@ __pycache__/
 *.pyd
 basira.local.toml
 other-app/
+/capa.local.cmd

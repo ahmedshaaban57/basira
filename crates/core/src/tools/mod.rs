@@ -26,6 +26,8 @@ pub enum Status {
     NotInstalled,
     Timeout,
     Failed,
+    /// Left out on purpose. `message` says why.
+    Skipped,
 }
 
 /// What one tool answered.
@@ -60,6 +62,9 @@ impl ToolReport {
     }
 }
 
+/// On larger files capa gave no answer within 5 minutes (see `bench`).
+const CAPA_LIMIT: u64 = 10 * 1024 * 1024;
+
 /// Runs every tool that suits this file, at the same time. `on_done` is called
 /// as each one finishes. Tools that don't read this kind of file are left out.
 pub fn run_all(
@@ -81,13 +86,26 @@ pub fn run_all(
     type Job<'a> = Box<dyn Fn() -> ToolReport + Send + Sync + 'a>;
     let mut jobs: Vec<Job> = vec![Box::new(|| scanners::die(path, config))];
     if is_pe || format == Format::Elf {
-        jobs.push(Box::new(|| scanners::capa(path, config, deep)));
+        jobs.push(Box::new(|| {
+            if !deep && report.file.size > CAPA_LIMIT {
+                let why = "Left out, because capa needs many minutes and a lot of memory for a file this large. A deep scan asks it.";
+                return ToolReport::new("capa", Status::Skipped, why);
+            }
+            scanners::capa(path, config, deep)
+        }));
     }
     if !matches!(format, Format::Text | Format::Script) {
         jobs.push(Box::new(|| rea::inspect_artifact(path, config)));
     }
+    // 7-Zip can't look into Inno Setup.
+    if matches!(report.identity.installer.as_deref(), Some("NSIS" | "MSI")) {
+        jobs.push(Box::new(|| scanners::seven_zip(path, config)));
+    }
     if deep && is_program {
         jobs.push(Box::new(|| rea::analyze(path, config)));
+    }
+    if deep && report.identity.is_dotnet {
+        jobs.push(Box::new(|| rea::managed(path, config)));
     }
     if deep && is_pe {
         jobs.push(Box::new(|| scanners::floss(path, config)));

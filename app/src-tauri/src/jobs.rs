@@ -4,7 +4,7 @@ use crate::cases::{Case, Kind, Result, Status, Store};
 use basira_core::folder::{self, Limits};
 use basira_core::report::Report;
 use basira_core::scan::Scan;
-use basira_core::{Config, Options, RuleSet, tools};
+use basira_core::{Config, Options, RuleSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -189,7 +189,12 @@ fn run_file(
             },
         )
         .map_err(|e| e.to_string())?;
-    live.update(|_, saved| *saved = Some(report))
+    live.update(|case, saved| {
+        // The tools can add to the score of the first look.
+        case.score = Some(report.score.value);
+        case.level = Some(report.score.level);
+        *saved = Some(report);
+    })
 }
 
 fn run_folder(
@@ -231,11 +236,11 @@ fn run_folder(
             .first()
             .map_or_else(|| "Folder without programs".into(), |r| r.name.clone());
         case.step = case.deep.then(|| "Asking REA about the whole app".into());
-        *saved = report;
+        *saved = report.clone();
     })?;
     if case.deep {
-        let answer = tools::rea::inspect_desktop_application(source, &config);
-        live.update(|_, saved| saved.tools.push(answer))?;
+        let answers = basira_core::study::ask_rea_about_folder(&report, &config);
+        live.update(|_, saved| saved.tools.extend(answers))?;
     }
     Ok(())
 }

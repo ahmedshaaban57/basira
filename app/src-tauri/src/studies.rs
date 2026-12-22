@@ -223,7 +223,8 @@ fn pretty(value: &impl Serialize) -> Result<String> {
     serde_json::to_string_pretty(value).map_err(|e| e.to_string())
 }
 
-pub fn save_report(store: &Store, id: &str, into: &Path) -> Result<PathBuf> {
+/// `purpose` is what the user wrote about the app.
+pub fn save_report(store: &Store, id: &str, purpose: &str, into: &Path) -> Result<PathBuf> {
     let study = get(store, id)?;
     let details = store.details(id)?;
     let (json, text) = match (&details.report, &details.folder) {
@@ -238,7 +239,7 @@ pub fn save_report(store: &Store, id: &str, into: &Path) -> Result<PathBuf> {
             ("report.json", json),
             ("report.md", text),
             ("blueprint.json", pretty(&study)?),
-            ("blueprint.md", markdown::blueprint(&study)),
+            ("blueprint.md", markdown::blueprint(&study, purpose)),
         ],
     )
 }
@@ -312,7 +313,9 @@ mod tests {
 
         assert_eq!(search(&store, &a, "AUTOUPDATER").unwrap().len(), 1);
 
-        let folder = save_report(&store, &a, dir.path()).unwrap();
+        let folder = save_report(&store, &a, "It keeps my notes", dir.path()).unwrap();
+        let blueprint = fs::read_to_string(folder.join("blueprint.md")).unwrap();
+        assert!(blueprint.contains("It keeps my notes"));
         assert_eq!(folder, dir.path().join("a.js - Basira"));
         for name in ["report.json", "report.md", "blueprint.json", "blueprint.md"] {
             assert!(
@@ -323,7 +326,7 @@ mod tests {
         let folder = save_comparison(&store, &a, &b, dir.path()).unwrap();
         let text = fs::read_to_string(folder.join("compare.md")).unwrap();
         assert!(text.contains("| Auto-update | seen |  |"), "{text}");
-        assert!(save_report(&store, &a, &dir.path().join("gone")).is_err());
+        assert!(save_report(&store, &a, "", &dir.path().join("gone")).is_err());
     }
 
     #[test]

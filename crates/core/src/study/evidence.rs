@@ -2,6 +2,7 @@
 
 use super::features::Definition;
 use super::sources::{Kind, Source};
+use super::texts::Texts;
 use super::{Evidence, Library, Part, Parts};
 use crate::report::StringKind;
 use crate::{strings, structure};
@@ -9,7 +10,7 @@ use aho_corasick::AhoCorasick;
 use regex::Regex;
 use regex::bytes::Regex as Bytes;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// Most parts of one kind to keep.
@@ -24,6 +25,8 @@ enum Where {
     Dotnet,
     /// A Windows function named in a program's text, which may call it later.
     Import,
+    /// A name that a compiler left in a program or a Java class.
+    Symbol,
     Anywhere,
 }
 
@@ -39,6 +42,11 @@ pub struct Found {
     pub evidence: Vec<(usize, Evidence)>,
     pub libraries: BTreeMap<(String, Option<String>), Library>,
     pub parts: Parts,
+    pub texts: Texts,
+    /// Where the app says in its own words what it is.
+    pub about: Vec<Part>,
+    /// Licences from the lists of other people's packages that apps ship.
+    pub notices: HashMap<String, String>,
 }
 
 impl Found {
@@ -47,6 +55,12 @@ impl Found {
         for library in other.libraries.into_values() {
             self.library(library);
         }
+        self.texts.merge(other.texts);
+        self.notices.extend(other.notices);
+        other
+            .about
+            .into_iter()
+            .for_each(|a| add(&mut self.about, a));
         let Parts {
             screens,
             services,
@@ -120,6 +134,7 @@ impl<'a> Finder<'a> {
                 (Where::Code, &d.code),
                 (Where::Dotnet, &d.dotnet),
                 (Where::Import, &d.imports),
+                (Where::Symbol, &d.symbols),
                 (Where::Anywhere, &d.strings),
             ] {
                 clues.extend(list.iter().map(|text| Clue {
@@ -169,7 +184,22 @@ impl<'a> Finder<'a> {
                 }
                 self.text(source, &mut found);
                 web_code(source, &mut found);
+                app_texts(source, &mut found);
             }
+            Kind::Java => {
+                for (name, start, end) in &source.inner {
+                    self.file_name(&format!("{}/{name}", source.name), &mut found);
+                    if name.ends_with(".json") {
+                        let place = format!("{}/{name}", source.name);
+                        data_file(&place, &source.data[*start..*end], &mut found);
+                    }
+                }
+                self.text(source, &mut found);
+                java_libraries(source, &mut found);
+                app_texts(source, &mut found);
+            }
+            Kind::Notice => notices(source.data, &mut found.notices),
+            Kind::Readme => found.about.extend(introduction(source)),
             Kind::Program { .. } => {
                 self.text(source, &mut found);
                 self.program(source, &mut found);
@@ -204,13 +234,14 @@ impl<'a> Finder<'a> {
 
     fn text(&self, source: &Source, found: &mut Found) {
         let data = source.data;
+        let own_list = own_list(data);
         // The list of file names at the start of an archive is not code.
         let first = source.inner.first().map_or(0, |f| f.1);
         let mut done = vec![false; self.clues.len()];
         for hit in self.matcher.find_overlapping_iter(data) {
             let index = self.patterns[hit.pattern().as_usize()];
             let clue = &self.clues[index];
-            if done[index] || hit.start() < first {
+            if done[index] || hit.start() < first || own_list.contains(&hit.start()) {
                 continue;
             }
             let whole = |function| is_whole_word(data, hit.start(), hit.end(), function);
@@ -219,6 +250,7 @@ impl<'a> Finder<'a> {
                 (Where::Code, Kind::Web) => (true, "code", true),
                 (Where::Dotnet, Kind::Program { dotnet: true }) => (whole(false), "dotnet", true),
                 (Where::Import, Kind::Program { .. }) => (whole(true), "text", false),
+                (Where::Symbol, Kind::Program { .. } | Kind::Java) => (true, "symbol", true),
                 _ => (false, "", false),
             };
             if !fits {
@@ -231,7 +263,7 @@ impl<'a> Finder<'a> {
             }
             done[index] = true;
             let evidence = Evidence {
-                strong,
+                strong: strong && !source.foreign,
                 ..Evidence::strong(kind, clue.text, &place)
             };
             found.evidence.push((clue.feature, evidence));
@@ -244,10 +276,15 @@ impl<'a> Finder<'a> {
             for import in structure.imports.groups.values().flatten() {
                 let function = import.rsplit('!').next().unwrap_or(import);
                 for (feature, d) in self.definitions.iter().enumerate() {
-                    if d.imports.iter().any(|clue| same_function(function, clue)) {
-                        found
-                            .evidence
-                            .push((feature, Evidence::strong("import", function, name)));
+                    let on = |list: &[String]| list.iter().any(|c| same_function(function, c));
+                    let strong = on(&d.imports);
+                    if strong || on(&d.maybe) {
+                        let evidence = Evidence {
+                            // What another maker's library can do is only a hint.
+                            strong: strong && !source.foreign,
+                            ..Evidence::strong("import", function, name)
+                        };
+                        found.evidence.push((feature, evidence));
                     }
                 }
                 if function.starts_with("StartServiceCtrlDispatcher") {
@@ -255,7 +292,8 @@ impl<'a> Finder<'a> {
                     add(&mut found.parts.services, Part::seen(&text, name));
                 }
             }
-            for (kind, count) in &structure.resources.by_type {
+            let resources = structure.resources.by_type.iter();
+            for (kind, count) in resources.filter(|_| !source.foreign) {
                 for (feature, d) in self.definitions.iter().enumerate() {
                     if d.resources
                         .iter()
@@ -273,10 +311,176 @@ impl<'a> Finder<'a> {
             }
         }
         compiled_libraries(source, found);
+        if source.foreign {
+            return;
+        }
+        if !by_others(name) {
+            found.texts.read(data, name, &mut HashSet::new());
+        }
         for item in &strings::extract(data, 5, 20_000).items {
             program_text(item.kind, &item.text, name, &mut found.parts);
         }
     }
+}
+
+/// Where Basira's own list of features sits, when it studies itself.
+fn own_list(data: &[u8]) -> std::ops::Range<usize> {
+    let mark = ["[[fea", "ture]]"].concat();
+    let find = memchr::memmem::Finder::new(mark.as_bytes());
+    match find.find_iter(data).count() {
+        // Other people's lists look different, so a few of these mean nothing.
+        0..30 => 0..0,
+        _ => {
+            let start = find.find(data).unwrap_or(0);
+            let end = memchr::memmem::rfind(data, mark.as_bytes()).unwrap_or(start);
+            start..end + 2000
+        }
+    }
+}
+
+/// Packages and add-ons that come along. They have a purpose of their own.
+fn by_others(path: &str) -> bool {
+    let path = format!("/{}", path.to_ascii_lowercase());
+    [
+        "/node_modules/",
+        "/node_modules.asar.unpacked/",
+        "/extensions/",
+        "/plugins/",
+    ]
+    .iter()
+    .any(|folder| path.contains(folder))
+}
+
+/// Texts of the app's own code, not of the packages it brings along.
+fn app_texts(source: &Source, found: &mut Found) {
+    if by_others(&format!("{}/", source.name)) {
+        return;
+    }
+    // Many files start with the same licence, which counts once.
+    let mut seen = HashSet::new();
+    if source.inner.is_empty() {
+        found.texts.read(source.data, source.name, &mut seen);
+        return;
+    }
+    for (name, start, end) in &source.inner {
+        let lower = name.to_ascii_lowercase();
+        let skip = lower.contains("node_modules/")
+            || lower.contains("licen")
+            || JAVA.iter().any(|j| lower.starts_with(j.0));
+        if !skip {
+            let place = format!("{}/{name}", source.name);
+            found
+                .texts
+                .read(&source.data[*start..*end], &place, &mut seen);
+        }
+    }
+}
+
+/// Java packages that many apps contain: folder, name and licence.
+const JAVA: [(&str, &str, &str); 16] = [
+    ("org/bouncycastle/", "Bouncy Castle", "MIT"),
+    ("com/google/gson/", "Gson", "Apache-2.0"),
+    ("com/google/common/", "Guava", "Apache-2.0"),
+    ("com/fasterxml/jackson/", "Jackson", "Apache-2.0"),
+    ("com/formdev/flatlaf/", "FlatLaf", "Apache-2.0"),
+    ("org/apache/commons/", "Apache Commons", "Apache-2.0"),
+    ("org/apache/http/", "Apache HttpClient", "Apache-2.0"),
+    ("org/apache/logging/", "Log4j", "Apache-2.0"),
+    ("org/slf4j/", "SLF4J", "MIT"),
+    ("okhttp3/", "OkHttp", "Apache-2.0"),
+    ("io/netty/", "Netty", "Apache-2.0"),
+    ("kotlin/", "Kotlin", "Apache-2.0"),
+    ("org/python/", "Jython", "PSF-2.0"),
+    ("org/jruby/", "JRuby", "EPL-2.0 and others"),
+    ("org/eclipse/swt/", "SWT", "EPL-2.0"),
+    ("javafx/", "JavaFX", "GPL-2.0 with the Classpath exception"),
+];
+
+fn java_libraries(source: &Source, found: &mut Found) {
+    for (folder, name, license) in JAVA {
+        if source.inner.iter().any(|f| f.0.starts_with(folder)) {
+            found.library(Library {
+                name: name.into(),
+                version: None,
+                license: Some(format!("usually {license}")),
+                kind: "Java library".into(),
+                place: source.name.to_owned(),
+            });
+        }
+    }
+}
+
+/// Lines such as `ws 8.1.0 - MIT`, which many apps ship in one long file.
+fn notices(data: &[u8], list: &mut HashMap<String, String>) {
+    static LINE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?m-u)^(@?[A-Za-z0-9][A-Za-z0-9@/._-]{0,80}) v?\d[0-9A-Za-z.+-]* - ([A-Za-z0-9(][A-Za-z0-9 ().+-]{1,60}?)\r?$",
+        )
+    });
+    for hit in LINE.captures_iter(data) {
+        let license = lossy(&hit[2]);
+        if !license.starts_with("SEE ") {
+            list.entry(lossy(&hit[1]).to_lowercase()).or_insert(license);
+        }
+    }
+}
+
+/// The first real sentences of a readme file.
+fn introduction(source: &Source) -> Option<Part> {
+    if source.name.to_ascii_lowercase().ends_with(".html") {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&source.data[..source.data.len().min(20_000)]).into_owned();
+    let lines: Vec<&str> = text
+        .lines()
+        .map(|l| l.trim().trim_matches(['#', '=', '-', '*', '_', ' ']))
+        .filter(|l| l.split_whitespace().count() >= 5 && !l.contains("](") && !l.contains("://"))
+        .filter(|l| !l.to_ascii_lowercase().contains("copyright"))
+        .take(4)
+        .collect();
+    (!lines.is_empty()).then(|| Part::seen(&lines.join(" "), source.name))
+}
+
+/// The licence that a package with this name normally has.
+/// Made by `scripts/make_licences.py`.
+pub fn usual_license(kind: &str, name: &str) -> Option<&'static str> {
+    type List = (
+        HashMap<&'static str, &'static str>,
+        Vec<(&'static str, &'static str)>,
+    );
+    static KNOWN: LazyLock<HashMap<&str, List>> = LazyLock::new(|| {
+        let mut all: HashMap<&str, List> = HashMap::new();
+        for line in include_str!("licences.txt").lines() {
+            let mut parts = line.splitn(3, ' ');
+            let (Some(kind), Some(name), Some(license)) =
+                (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let list = all.entry(kind).or_default();
+            match name.strip_suffix('*') {
+                Some(start) => list.1.push((start, license)),
+                None => drop(list.0.insert(name, license)),
+            }
+        }
+        all
+    });
+    let kind = match kind {
+        "Rust crate" => "rust",
+        "Go module" => "go",
+        "npm package" => "npm",
+        ".NET package" => "net",
+        "Library file" => "dll",
+        _ => return None,
+    };
+    let list = KNOWN.get(kind)?;
+    let name = name.to_lowercase();
+    // The longest start is the closest one.
+    let start = || {
+        let fitting = list.1.iter().filter(|(s, _)| name.starts_with(s));
+        fitting.max_by_key(|(s, _)| s.len()).map(|(_, l)| *l)
+    };
+    list.0.get(&*name).copied().or_else(start)
 }
 
 fn is_page(name: &str) -> bool {
@@ -335,6 +539,14 @@ fn electron_version(source: &Source, found: &mut Found) {
 fn data_file(path: &str, data: &[u8], found: &mut Found) {
     let lower = path.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
+    let root = ["package.json", "resources/app/package.json"];
+    if root.contains(&&*lower) || lower.ends_with(".asar/package.json") {
+        let package = serde_json::from_slice::<Value>(data).unwrap_or_default();
+        let text = package["description"].as_str().unwrap_or_default();
+        if text.split_whitespace().count() > 1 {
+            add(&mut found.about, Part::seen(text, path));
+        }
+    }
     let mut put = |name: &str, version: Option<&str>, license: Option<String>, kind: &str| {
         found.library(Library {
             name: name.to_owned(),
@@ -363,6 +575,15 @@ fn data_file(path: &str, data: &[u8], found: &mut Found) {
         }
         for (name, version) in package["dependencies"].as_object().into_iter().flatten() {
             put(name, version.as_str(), None, "npm package");
+        }
+    } else if name == "pom.properties" {
+        let text = String::from_utf8_lossy(data);
+        let get = |key: &str| {
+            let lines = text.lines().filter_map(|l| l.split_once('='));
+            lines.into_iter().find(|l| l.0 == key).map(|l| l.1.trim())
+        };
+        if let Some(id) = get("artifactId") {
+            put(id, get("version"), None, "Java library");
         }
     } else if name.ends_with(".deps.json") {
         let Ok(list) = serde_json::from_slice::<Value>(data) else {
@@ -647,50 +868,29 @@ fn program_text(kind: StringKind, text: &str, place: &str, parts: &mut Parts) {
     }
 }
 
-/// The usual licence of files that many apps ship. Only a hint.
+/// The licence that a library file with this name normally has.
 pub fn known_license(file: &str) -> Option<&'static str> {
-    const KNOWN: [(&str, &str); 32] = [
-        ("avcodec", "LGPL-2.1 or GPL"),
-        ("avformat", "LGPL-2.1 or GPL"),
-        ("ffmpeg", "LGPL-2.1 or GPL"),
-        ("libcrypto", "Apache-2.0"),
-        ("libssl", "Apache-2.0"),
-        ("sqlite3", "public domain"),
-        ("e_sqlite3", "public domain"),
-        ("qt5", "LGPL-3.0 or paid"),
-        ("qt6", "LGPL-3.0 or paid"),
-        ("python3", "PSF-2.0"),
-        ("libegl", "BSD-3-Clause"),
-        ("libglesv2", "BSD-3-Clause"),
-        ("vk_swiftshader", "Apache-2.0"),
-        ("vulkan-1", "Apache-2.0"),
-        ("libcef", "BSD-3-Clause"),
-        ("chrome_elf", "BSD-3-Clause"),
-        ("d3dcompiler", "Microsoft, closed source"),
-        ("dxcompiler", "NCSA"),
-        ("dxil", "Microsoft, closed source"),
-        ("vcruntime", "Microsoft, closed source"),
-        ("msvcp", "Microsoft, closed source"),
-        ("ucrtbase", "Microsoft, closed source"),
-        ("webview2loader", "Microsoft WebView2 SDK licence"),
-        ("libcurl", "curl (like MIT)"),
-        ("zlib", "Zlib"),
-        ("sdl2", "Zlib"),
-        ("opencv", "Apache-2.0"),
-        ("onnxruntime", "MIT"),
-        ("libvlc", "LGPL-2.1"),
-        ("icu", "Unicode-3.0"),
-        ("coreclr", "MIT"),
-        ("system.", "MIT"),
-    ];
-    let file = file.to_ascii_lowercase();
-    KNOWN.iter().find(|k| file.starts_with(k.0)).map(|k| k.1)
+    let stem = file.trim_end_matches(".dll").trim_end_matches(".DLL");
+    usual_license("Library file", stem).or_else(|| {
+        // A .NET library file has the name of its package.
+        let package = usual_license(".NET package", stem);
+        package.filter(|_| file.to_ascii_lowercase().ends_with(".dll"))
+    })
 }
 
 /// Whether a library that was found is the one a clue names. Files often have
 /// a version at the end, such as `avcodec-60.dll`.
 pub fn same_library(found: &str, clue: &str) -> bool {
     let lower = found.to_lowercase();
+    // Go names start with a website. Their last part alone is often an
+    // ordinary word, so a clue must give the whole name.
+    let site = |name: &str| name.split_once('/').is_some_and(|(s, _)| s.contains('.'));
+    if site(&lower) || site(clue) {
+        let clue = clue.to_lowercase();
+        return lower
+            .strip_prefix(&*clue)
+            .is_some_and(|rest| site(&clue) && (rest.is_empty() || rest.starts_with('/')));
+    }
     // npm names such as @sentry/electron keep their first part.
     let found = if lower.starts_with('@') {
         &lower
@@ -727,6 +927,10 @@ mod tests {
             assert!(same_library(found, clue), "{found}");
         }
         assert!(!same_library("image-size", "image"));
+        let mousetrap = "github.com/inconshreveable/mousetrap";
+        assert!(!same_library(mousetrap, "mousetrap"));
+        assert!(same_library("github.com/a/b/v2", "github.com/a/b"));
+        assert!(!same_library("github.com/a/bc", "github.com/a/b"));
         assert!(!same_library("zip-stream", "zip"));
         assert!(same_function("Shell_NotifyIconW", "Shell_NotifyIcon"));
         assert!(!same_function("PrintWindowEx", "PrintWindow"));
@@ -770,6 +974,26 @@ mod tests {
                 "ws ^8.1.0 -"
             ]
         );
+    }
+
+    #[test]
+    fn licences_come_from_notices_and_the_built_in_list() {
+        let mut list = HashMap::new();
+        notices(
+            b"ws 8.1.0 - MIT\r\nx 1.0 - SEE LICENSE IN A\nSome other text - here\n",
+            &mut list,
+        );
+        assert_eq!(list.len(), 1);
+        assert_eq!(list["ws"], "MIT");
+        assert_eq!(
+            usual_license("Rust crate", "serde"),
+            Some("MIT OR Apache-2.0")
+        );
+        assert_eq!(
+            usual_license("Go module", "golang.org/x/net"),
+            Some("BSD-3-Clause")
+        );
+        assert_eq!(usual_license("Program library", "serde"), None);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // Plain-English names and explanations.
-import type { Certainty, Level, LookupService, Source } from './api'
+import type { Certainty, Level, LookupService, Report, Source } from './api'
 
 export const levels: Record<Level, { name: string; text: string }> = {
   low: { name: 'Low risk', text: 'Basira found little that looks dangerous. That is not proof that it is safe.' },
@@ -86,6 +86,8 @@ const toolNames: Record<string, string> = {
   rea: 'REA',
   rea_analyze: 'REA deep analysis',
   rea_desktop: 'REA app overview',
+  rea_managed: 'REA on the .NET parts',
+  '7zip': '7-Zip',
   kuna: 'Kuna',
   rea_compare: 'REA comparison',
   rea_trace: 'REA feature search',
@@ -100,9 +102,19 @@ export const toolPurpose: Record<string, string> = {
   kuna: 'Turns machine code back into readable code. Only in deep mode.',
 }
 
+/** What Windows says about a signature. */
+export const trust: Record<NonNullable<Report['signature']>['trust'], string> = {
+  valid: 'Windows confirms who signed this file, and that nobody changed it since.',
+  changed: 'Someone changed this file after it was signed. Treat it with care.',
+  withdrawn: 'The certificate behind this signature was withdrawn. Treat it with care.',
+  untrusted: "It carries a signature, but Windows doesn't trust the one who made it.",
+  missing: 'It carries no digital signature. That is common for free software.',
+}
+
 export const toolStatus: Record<string, string> = {
   ok: 'Works',
   not_installed: 'Not installed',
+  skipped: 'Left out',
   timeout: 'Too slow',
   failed: 'Failed',
 }

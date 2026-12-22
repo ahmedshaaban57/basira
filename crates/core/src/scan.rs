@@ -83,6 +83,7 @@ impl Scan {
         on_first_look(&report);
         if self.tools {
             report.tools = tools::run_all(path, &report, &self.config, self.deep, on_tool);
+            crate::score::add_capabilities(&mut report);
             report.elapsed_ms = started.elapsed().as_millis() as u64;
         }
         Ok(report)

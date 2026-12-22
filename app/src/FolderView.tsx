@@ -6,6 +6,7 @@ import { clean, count, levels, size } from './words'
 
 export function FolderView(props: { report: FolderReport; busy: boolean; deep: boolean } & StudyProps) {
   const { report, busy, deep } = props
+  const managed = report.tools.find((t) => t.tool === 'rea_managed')
   return (
     <Tabs
       tabs={[
@@ -14,13 +15,16 @@ export function FolderView(props: { report: FolderReport; busy: boolean; deep: b
         {
           name: 'Code',
           body: () => (
-            <RawTool
-              id="rea_desktop"
-              tool={report.tools.find((t) => t.tool === 'rea_desktop')}
-              missing={
-                busy ? 'Still working.' : deep ? 'It gave no answer.' : 'Press Deep scan above to run it.'
-              }
-            />
+            <>
+              <RawTool
+                id="rea_desktop"
+                tool={report.tools.find((t) => t.tool === 'rea_desktop')}
+                missing={
+                  busy ? 'Still working.' : deep ? 'It gave no answer.' : 'Press Deep scan above to run it.'
+                }
+              />
+              {managed && <RawTool id="rea_managed" tool={managed} missing="" />}
+            </>
           ),
         },
         ...studyTabs(props),
@@ -32,7 +36,9 @@ export function FolderView(props: { report: FolderReport; busy: boolean; deep: b
 function Map({ report }: { report: FolderReport }) {
   const largest = Math.max(1, ...report.kinds.map((k) => k.bytes))
   const packed = report.programs.filter((p) => p.packed)
-  const unsigned = report.programs.filter((p) => p.signed === false)
+  // Windows signs many of its own files in a separate list, so its answer counts first.
+  const unsigned = report.programs.filter((p) => p.signed === false && !p.trusted)
+  const doubtful = report.programs.filter((p) => p.signed && p.trusted === false)
   return (
     <>
       <section>
@@ -91,6 +97,13 @@ function Map({ report }: { report: FolderReport }) {
           text="The files don't say who made them. That is common for free software."
           programs={unsigned}
         />
+        {doubtful.length > 0 && (
+          <Names
+            title={`${count(doubtful.length, 'program')} with a signature that Windows does not accept`}
+            text="The file was changed after signing, or Windows doesn't know who vouches for the signer. Look at these first."
+            programs={doubtful}
+          />
+        )}
       </section>
       {report.notes.length > 0 && (
         <section>

@@ -8,8 +8,10 @@ use serde_json::Value;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
-const MAX_FILE: u64 = 256 * 1024 * 1024;
-const MAX_ALL: u64 = 1024 * 1024 * 1024;
+const MAX_FILE: u64 = 512 * 1024 * 1024;
+const MAX_ALL: u64 = 1536 * 1024 * 1024;
+/// Larger files are read one by one, so that memory use stays sensible.
+const LARGE: u64 = 32 * 1024 * 1024;
 /// Most bytes to unpack from one Android app.
 const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
 
@@ -23,6 +25,12 @@ pub enum Kind {
     Data,
     /// Electron's own program, read only to learn its version.
     Runtime,
+    /// The unpacked classes of a Java archive.
+    Java,
+    /// A list of other people's packages with their licences.
+    Notice,
+    /// A short text in which the app introduces itself.
+    Readme,
 }
 
 pub struct Source<'a> {
@@ -32,6 +40,8 @@ pub struct Source<'a> {
     pub data: &'a [u8],
     /// Files inside an Electron archive: name, start and end in `data`.
     pub inner: Vec<(String, usize, usize)>,
+    /// Another maker's library that the app ships.
+    pub foreign: bool,
 }
 
 impl Source<'_> {
@@ -57,6 +67,10 @@ pub fn visit_file(path: &Path, report: &Report, visit: Visit) -> std::io::Result
     }
     let kind = match crate::identify::extension(name).as_str() {
         "asar" => Kind::Web,
+        "jar" => {
+            visit_archive(name, &data, Kind::Java, visit);
+            return Ok(());
+        }
         "js" | "mjs" | "cjs" | "html" | "htm" => Kind::Web,
         _ => Kind::Program {
             dotnet: report.identity.is_dotnet,
@@ -77,9 +91,28 @@ pub fn visit_folder(
     let mut notes = Vec::new();
     let files = folder::walk(root, &folder::Limits::default(), &mut Vec::new());
     let electron = is_electron(report);
+    let guests = Guests::new(report, &files);
     let (mut left, mut skipped) = (MAX_ALL, 0);
     let mut chosen: Vec<(&str, &PathBuf, Kind)> = Vec::new();
-    for file in &files {
+    let mut large = Vec::new();
+    let old = old_versions(&files);
+    if !old.is_empty() {
+        notes.push(format!(
+            "The folder also holds an older version of the app in {}. Basira described the newest one only.",
+            old.join(", ")
+        ));
+    }
+    // When not all fits, the app's own programs and code go first.
+    let mut order: Vec<&folder::Entry> = files.iter().collect();
+    order.sort_by_key(|f| {
+        let is_library = crate::identify::extension(&f.relative) == "dll";
+        let is_logic = report.logic.iter().any(|l| l.path == f.relative);
+        (!is_logic, is_library)
+    });
+    for file in order {
+        if guests.holds(&file.relative) || old.iter().any(|o| file.relative.starts_with(o)) {
+            continue;
+        }
         let Some(kind) = choose(&file.relative, report, electron) else {
             continue;
         };
@@ -88,7 +121,12 @@ pub fn visit_folder(
             continue;
         }
         left -= file.size;
-        chosen.push((&file.relative, &file.path, kind));
+        let list = if file.size > LARGE {
+            &mut large
+        } else {
+            &mut chosen
+        };
+        list.push((file.relative.as_str(), &file.path, kind));
     }
     if skipped > 0 {
         notes.push(format!(
@@ -96,14 +134,119 @@ pub fn visit_folder(
         ));
     }
     // A few at a time, because each one is loaded whole.
-    for group in chosen.chunks(4) {
+    for group in chosen.chunks(32).chain(large.chunks(1)) {
         group.par_iter().for_each(|(name, path, kind)| {
             if let Ok(data) = read(path, MAX_FILE) {
-                visit(source(name, *kind, &data));
+                let ending = crate::identify::extension(name);
+                if matches!(ending.as_str(), "jar" | "ja" | "xpi") {
+                    visit_archive(name, &data, *kind, visit);
+                } else {
+                    // Some apps pack this folder into one file.
+                    let shown = name.replace("node_modules.asar/", "node_modules/");
+                    let shown = match shown.strip_suffix("node_modules.asar") {
+                        Some(start) => format!("{start}node_modules"),
+                        None => shown,
+                    };
+                    visit(Source {
+                        foreign: guests.is_foreign(name),
+                        ..source(&shown, *kind, &data)
+                    });
+                }
             }
         });
     }
     Ok((files.into_iter().map(|f| f.relative).collect(), notes))
+}
+
+/// Folders with older copies of an Electron app. Its updater keeps the last one.
+fn old_versions(files: &[folder::Entry]) -> Vec<String> {
+    let mut copies: Vec<(std::time::SystemTime, String)> = files
+        .iter()
+        .filter_map(|f| {
+            let start = ["resources/app/package.json", "resources/app.asar"]
+                .iter()
+                .find_map(|end| f.relative.strip_suffix(end))?;
+            let is_copy = start.matches('/').count() == 1;
+            let time = std::fs::metadata(&f.path).and_then(|m| m.modified()).ok()?;
+            is_copy.then(|| (time, start.to_owned()))
+        })
+        .collect();
+    copies.sort();
+    copies.dedup_by(|a, b| a.1 == b.1);
+    copies.pop();
+    copies.into_iter().map(|c| c.1).collect()
+}
+
+/// Tells the app's own files from what others made.
+struct Guests<'a> {
+    folders: Vec<folder::Bundled>,
+    report: &'a FolderReport,
+    /// Letters of the product and company of the app's main program.
+    main: Option<(String, String)>,
+}
+
+fn letters(text: &Option<String>) -> String {
+    let text = text.as_deref().unwrap_or_default();
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+impl<'a> Guests<'a> {
+    fn new(report: &'a FolderReport, files: &[folder::Entry]) -> Self {
+        let main = report
+            .logic
+            .iter()
+            .find_map(|l| report.programs.iter().find(|p| p.path == l.path))
+            .map(|p| (letters(&p.product), letters(&p.company)))
+            .filter(|m| !m.0.is_empty());
+        Self {
+            folders: folder::bundled(files.iter().map(|f| f.relative.as_str())),
+            report,
+            main,
+        }
+    }
+
+    fn holds(&self, path: &str) -> bool {
+        let path = path.to_ascii_lowercase();
+        self.folders.iter().any(|b| path.starts_with(&b.folder))
+    }
+
+    fn is_foreign(&self, path: &str) -> bool {
+        // Qt's own plug-ins can use cameras and devices that the app never does.
+        const QT: [&str; 7] = [
+            "multimedia/",
+            "platforms/",
+            "imageformats/",
+            "styles/",
+            "tls/",
+            "iconengines/",
+            "networkinformation/",
+        ];
+        let lower = path.to_ascii_lowercase();
+        let is_library = lower.ends_with(".dll");
+        if is_library && QT.iter().any(|f| lower.contains(f)) {
+            return self.report.runtimes.iter().any(|r| r.name == "Qt");
+        }
+        let program = self.report.programs.iter().find(|p| p.path == path);
+        let (Some(program), true) = (program, is_library) else {
+            return false;
+        };
+        let Some((product, company)) = &self.main else {
+            // The main program says nothing about itself, so only names can tell.
+            let stem = |p: &str| {
+                let file = p.rsplit('/').next().unwrap_or(p).to_ascii_lowercase();
+                file.split('.').next().unwrap_or_default().to_owned()
+            };
+            let mut own = self.report.logic.iter().map(|l| stem(&l.path));
+            return !own.any(|o| !o.is_empty() && stem(path).contains(&o));
+        };
+        let (its_product, its_company) = (letters(&program.product), letters(&program.company));
+        !its_product.is_empty()
+            && its_product != *product
+            && (its_company.is_empty() || its_company != *company)
+    }
 }
 
 pub fn is_electron(report: &FolderReport) -> bool {
@@ -116,8 +259,29 @@ pub fn is_electron(report: &FolderReport) -> bool {
 fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind> {
     let path = relative.to_ascii_lowercase();
     let name = path.rsplit('/').next().unwrap_or(&path);
+    let depth = path.matches('/').count();
+    let is_text = [".txt", ".md", ".html"].iter().any(|e| name.ends_with(e));
+    if is_text
+        && (name.contains("thirdparty")
+            || name.contains("third-party")
+            || name.contains("third_party"))
+        || matches!(name, "notices.txt" | "notice.txt" | "notices.md")
+    {
+        return Some(Kind::Notice);
+    }
+    if name.starts_with("readme") && depth <= 1 && (is_text || name == "readme") {
+        return Some(Kind::Readme);
+    }
+    if name.ends_with(".jar") {
+        return Some(Kind::Java);
+    }
+    // At the top is Firefox's own part, deeper ones hold the app.
+    if name == "omni.ja" {
+        return (depth > 0).then_some(Kind::Web);
+    }
     // Licence texts name hundreds of websites, and an uninstaller is not the app.
-    if name.starts_with("licen") || name.starts_with("unins") {
+    let leftover = name.starts_with("is-") && name.ends_with(".tmp");
+    if name.starts_with("licen") || name.starts_with("unins") || leftover {
         return None;
     }
     if matches!(name, "package.json" | "app-update.yml")
@@ -164,6 +328,78 @@ fn source<'a>(name: &'a str, kind: Kind, data: &'a [u8]) -> Source<'a> {
         kind,
         data,
         inner,
+        foreign: false,
+    }
+}
+
+/// Unpacks an archive of code and hands it out as one source with many parts.
+fn visit_archive(name: &str, data: &[u8], kind: Kind, visit: Visit) {
+    const WANTED: [&str; 13] = [
+        "class",
+        "js",
+        "mjs",
+        "jsm",
+        "html",
+        "xhtml",
+        "properties",
+        "ftl",
+        "dtd",
+        "sql",
+        "json",
+        "md",
+        "cjs",
+    ];
+    let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(data)) else {
+        return;
+    };
+    let (mut all, mut inner) = (Vec::new(), Vec::new());
+    for index in 0..archive.len() {
+        let Ok(file) = archive.by_index(index) else {
+            continue;
+        };
+        let Ok(path) = file.name().map(|n| n.into_owned()) else {
+            continue;
+        };
+        let lower = path.to_ascii_lowercase();
+        if lower.ends_with("pom.properties") {
+            let mut text = Vec::new();
+            if file.take(1024 * 1024).read_to_end(&mut text).is_ok() {
+                visit(source(&format!("{name}/{path}"), Kind::Data, &text));
+            }
+            continue;
+        }
+        if !WANTED.contains(&crate::identify::extension(&lower).as_str()) {
+            continue;
+        }
+        // Firefox's own tools for web developers, not the app's.
+        if lower.contains("/devtools/") {
+            continue;
+        }
+        // Other languages repeat the same texts.
+        if lower.contains("/locale/") && !lower.contains("en-us") {
+            continue;
+        }
+        let left = MAX_UNPACKED.saturating_sub(all.len() as u64);
+        let start = all.len();
+        if left == 0 {
+            break;
+        }
+        if file.take(left).read_to_end(&mut all).is_err() {
+            all.truncate(start);
+            continue;
+        }
+        inner.push((path, start, all.len()));
+        // So that a text can't run on into the next file.
+        all.push(0);
+    }
+    if !inner.is_empty() {
+        visit(Source {
+            name,
+            kind,
+            data: &all,
+            inner,
+            foreign: false,
+        });
     }
 }
 
@@ -262,6 +498,54 @@ pub fn build_asar(files: &[(&str, &[u8])]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_newest_copy_of_an_app_is_described() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut files = Vec::new();
+        for (name, age) in [("app-1", 500), ("app-2", 100)] {
+            let relative = format!("{name}/resources/app.asar");
+            let path = dir.path().join(&relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let file = std::fs::File::create(&path).unwrap();
+            let time = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            file.set_modified(time).unwrap();
+            files.push(folder::Entry {
+                path,
+                relative,
+                size: 0,
+                online_only: false,
+            });
+        }
+        assert_eq!(old_versions(&files), ["app-1/"]);
+        assert!(old_versions(&files[..1]).is_empty());
+    }
+
+    #[test]
+    fn java_archives_are_unpacked() {
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, text) in [
+            ("a/Main.class", "first text"),
+            ("logo.png", "no"),
+            ("META-INF/maven/g/a/pom.properties", "artifactId=a"),
+        ] {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(text.as_bytes()).unwrap();
+        }
+        let data = writer.finish().unwrap().into_inner();
+        let seen = std::sync::Mutex::new(Vec::new());
+        visit_archive("app.jar", &data, Kind::Java, &|s| {
+            let place = s.name_at(2);
+            seen.lock().unwrap().push((s.kind, place, s.data.to_vec()));
+        });
+        let seen = seen.into_inner().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0].0, Kind::Data);
+        assert_eq!(seen[1].1, "app.jar/a/Main.class");
+        assert_eq!(seen[1].2, b"first text\0");
+    }
 
     #[test]
     fn electron_archives_name_their_files() {

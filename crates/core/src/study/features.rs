@@ -14,12 +14,22 @@ pub struct Definition {
     pub name: String,
     pub about: String,
     pub build: String,
+    /// How to see that it works. For the person who builds their own.
+    #[serde(default)]
+    pub check: String,
     #[serde(default)]
     pub libraries: Vec<String>,
     #[serde(default)]
     pub imports: Vec<String>,
+    /// Functions that window toolkits borrow for themselves too, so they only
+    /// count as a guess.
+    #[serde(default)]
+    pub maybe: Vec<String>,
     #[serde(default)]
     pub code: Vec<String>,
+    /// Names of packages and functions that compilers leave in a program.
+    #[serde(default)]
+    pub symbols: Vec<String>,
     #[serde(default)]
     pub dotnet: Vec<String>,
     #[serde(default)]
@@ -89,6 +99,8 @@ mod tests {
             let clues = [
                 &f.libraries,
                 &f.imports,
+                &f.maybe,
+                &f.symbols,
                 &f.code,
                 &f.dotnet,
                 &f.capa,
@@ -104,6 +116,7 @@ mod tests {
                 f.id
             );
             assert!(f.about.ends_with('.') && !f.build.is_empty());
+            assert!(f.check.ends_with('.'), "{} has no check", f.id);
         }
     }
 

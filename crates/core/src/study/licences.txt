@@ -1,0 +1,1428 @@
+dll 7z LGPL-2.1 and others
+dll accessiblemarshal MPL-2.0
+dll amdhip64* MIT
+dll av_libglesv2 BSD-3-Clause
+dll avcodec* LGPL-2.1 or GPL
+dll avformat* LGPL-2.1 or GPL
+dll avutil* LGPL-2.1 or GPL
+dll brotli* MIT
+dll bz2 bzip2 (like BSD)
+dll cares MIT
+dll charset* LGPL-2.1
+dll chrome_elf* BSD-3-Clause
+dll comerr* MIT
+dll concrt140* Microsoft, closed source
+dll conpty* MIT
+dll coreclr* MIT
+dll cublas* NVIDIA, closed source
+dll cudart* NVIDIA, closed source
+dll d3dcompiler* Microsoft, closed source
+dll dxcompiler* NCSA
+dll dxil* Microsoft, closed source
+dll e_sqlite3* public domain
+dll ffmpeg* LGPL-2.1 or GPL
+dll freebl3 MPL-2.0
+dll ggml* MIT
+dll gio-2* LGPL-2.1
+dll gkcodecs MPL-2.0
+dll glib-2* LGPL-2.1
+dll gmodule-2* LGPL-2.1
+dll gobject-2* LGPL-2.1
+dll gthread-2* LGPL-2.1
+dll iconv* LGPL-2.1
+dll icu* Unicode-3.0
+dll intl* LGPL-2.1
+dll k5sprt* MIT
+dll krb5* MIT
+dll lgpllibs LGPL-2.1
+dll libbcg729* GPL-3.0
+dll libbrotli* MIT
+dll libc++* Apache-2.0 with the LLVM exception
+dll libcef* BSD-3-Clause
+dll libcrypto* Apache-2.0
+dll libcurl* curl (like MIT)
+dll libegl* BSD-3-Clause
+dll libffi* MIT
+dll libgcrypt* LGPL-2.1
+dll libglesv2* BSD-3-Clause
+dll libgmp* LGPL-3.0 or GPL-2.0
+dll libgnutls* LGPL-2.1
+dll libgpg-error* LGPL-2.1
+dll libharfbuzz* MIT
+dll libhipblas* MIT
+dll libhogweed* LGPL-3.0 or GPL-2.0
+dll libiconv* LGPL-2.1
+dll libilbc* BSD-3-Clause
+dll libintl* LGPL-2.1
+dll libllama* MIT
+dll liblzma* 0BSD
+dll libmtmd* MIT
+dll libnettle* LGPL-3.0 or GPL-2.0
+dll libomp* Apache-2.0 with the LLVM exception
+dll libopencore-amr* Apache-2.0
+dll libp11-kit* BSD-3-Clause
+dll libsbc* LGPL-2.1
+dll libskiasharp* MIT
+dll libspandsp* LGPL-2.1
+dll libspeexdsp* BSD-3-Clause
+dll libssh* LGPL-2.1
+dll libssh2* BSD-3-Clause
+dll libssl* Apache-2.0
+dll libtasn1* LGPL-2.1
+dll libunwind* Apache-2.0 with the LLVM exception
+dll libvlc* LGPL-2.1
+dll libwinpthread* MIT
+dll libxml2* MIT
+dll lua* MIT
+dll lz4* BSD-2-Clause
+dll moz* MPL-2.0
+dll msvcp* Microsoft, closed source
+dll nghttp* MIT
+dll nss3 MPL-2.0
+dll nvjitlink* NVIDIA, closed source
+dll nvrtc* NVIDIA, closed source
+dll onnxruntime* MIT
+dll opencv* Apache-2.0
+dll opus BSD-3-Clause
+dll pcre2* BSD-3-Clause
+dll python3* PSF-2.0
+dll qcertonlybackend LGPL-3.0 or paid
+dll qgif LGPL-3.0 or paid
+dll qico LGPL-3.0 or paid
+dll qjpeg LGPL-3.0 or paid
+dll qmodernwindowsstyle LGPL-3.0 or paid
+dll qnetworklistmanager LGPL-3.0 or paid
+dll qopensslbackend LGPL-3.0 or paid
+dll qschannelbackend LGPL-3.0 or paid
+dll qsvg* LGPL-3.0 or paid
+dll qt5* LGPL-3.0 or paid
+dll qt6* LGPL-3.0 or paid
+dll qtuiotouchplugin LGPL-3.0 or paid
+dll qwindows LGPL-3.0 or paid
+dll rocblas* MIT
+dll sdl2* Zlib
+dll snappy* BSD-3-Clause
+dll softokn3 MPL-2.0
+dll sqlite3* public domain
+dll swresample* LGPL-2.1 or GPL
+dll swscale* LGPL-2.1 or GPL
+dll system.* MIT
+dll ucrtbase* Microsoft, closed source
+dll vccorlib* Microsoft, closed source
+dll vcruntime* Microsoft, closed source
+dll vk_swiftshader* Apache-2.0
+dll vulkan-1* Apache-2.0
+dll webview2loader* Microsoft WebView2 SDK licence
+dll winsparkle* MIT
+dll wx* wxWindows (like LGPL)
+dll xul MPL-2.0
+dll xxhash* BSD-2-Clause
+dll z Zlib
+dll zlib* Zlib
+dll zstd* BSD-3-Clause
+go charm.land/* MIT
+go github.com/alecthomas/chroma* MIT
+go github.com/aws/* Apache-2.0
+go github.com/azure/* MIT
+go github.com/cenkalti/backoff* MIT
+go github.com/cespare/xxhash* MIT
+go github.com/charmbracelet/* MIT
+go github.com/cli/* MIT
+go github.com/coder/websocket ISC
+go github.com/containerd/* Apache-2.0
+go github.com/distribution/* Apache-2.0
+go github.com/docker/* Apache-2.0
+go github.com/dustin/go-humanize MIT
+go github.com/fatih/* MIT
+go github.com/gin-gonic/* MIT
+go github.com/go-logr/* Apache-2.0
+go github.com/go-openapi/* Apache-2.0
+go github.com/go-viper/mapstructure* MIT
+go github.com/godbus/dbus* BSD-2-Clause
+go github.com/google/btree Apache-2.0
+go github.com/google/certificate-transparency-go Apache-2.0
+go github.com/google/go-cmp BSD-3-Clause
+go github.com/google/go-containerregistry Apache-2.0
+go github.com/google/shlex Apache-2.0
+go github.com/google/uuid BSD-3-Clause
+go github.com/gorilla/* BSD-3-Clause or BSD-2-Clause
+go github.com/grpc-ecosystem/grpc-gateway* BSD-3-Clause
+go github.com/hashicorp/* MPL-2.0
+go github.com/in-toto/* Apache-2.0
+go github.com/inconshreveable/mousetrap Apache-2.0
+go github.com/joho/godotenv MIT
+go github.com/klauspost/compress BSD-3-Clause and others
+go github.com/lucasb-eyer/go-colorful MIT
+go github.com/masterminds/semver* MIT
+go github.com/masterminds/sprig* MIT
+go github.com/mattn/* MIT
+go github.com/microcosm-cc/bluemonday BSD-3-Clause
+go github.com/miekg/dns BSD-3-Clause
+go github.com/mitchellh/* MIT
+go github.com/muesli/* MIT
+go github.com/opencontainers/* Apache-2.0
+go github.com/pkg/errors BSD-2-Clause
+go github.com/prometheus/* Apache-2.0
+go github.com/rivo/uniseg MIT
+go github.com/shopspring/decimal MIT
+go github.com/shurcool/* MIT
+go github.com/sigstore/* Apache-2.0
+go github.com/sirupsen/logrus MIT
+go github.com/spf13/afero Apache-2.0
+go github.com/spf13/cast MIT
+go github.com/spf13/cobra Apache-2.0
+go github.com/spf13/pflag BSD-3-Clause
+go github.com/spf13/viper MIT
+go github.com/stretchr/testify MIT
+go github.com/tailscale/* BSD-3-Clause
+go github.com/yuin/goldmark MIT
+go go.mongodb.org/* Apache-2.0
+go go.opentelemetry.io/* Apache-2.0
+go go.uber.org/* MIT
+go golang.org/x/* BSD-3-Clause
+go golang.zx2c4.com/* MIT
+go google.golang.org/* Apache-2.0
+go google.golang.org/protobuf BSD-3-Clause
+go gopkg.in/yaml.v2 Apache-2.0
+go gopkg.in/yaml.v3 MIT and Apache-2.0
+go gvisor.dev/* Apache-2.0
+go k8s.io/* Apache-2.0
+go modernc.org/* BSD-3-Clause
+go sigs.k8s.io/* Apache-2.0
+go tailscale.com* BSD-3-Clause
+net autofac* MIT
+net avalonia* MIT
+net avaloniaedit* MIT
+net communitytoolkit.* MIT
+net dapper* Apache-2.0
+net dock.* MIT
+net excss MIT
+net harfbuzzsharp* MIT
+net humanizer* MIT
+net iced MIT
+net icsharpcode.* MIT
+net k4os.* MIT
+net mcmaster.extensions.* Apache-2.0
+net microcom.* MIT
+net microsoft.codeanalysis* MIT
+net microsoft.data.sqlite* MIT
+net microsoft.diasymreader* MIT
+net microsoft.extensions.* MIT
+net microsoft.netcore.* MIT
+net mono.cecil* MIT
+net newtonsoft.json MIT
+net nlog* BSD-3-Clause
+net nuget.* Apache-2.0
+net polly* BSD-3-Clause
+net restsharp Apache-2.0
+net serilog* Apache-2.0
+net sharpcompress MIT
+net skiasharp* MIT
+net svg.skia MIT
+net system.* MIT
+net textmatesharp* MIT
+net tmds.dbus* MIT
+net xaml.behaviors.* MIT
+npm @alcalzone/ansi-tokenize MIT
+npm @azure/* MIT
+npm @babel/* MIT
+npm @babel/helper-string-parser MIT
+npm @babel/helper-validator-identifier MIT
+npm @babel/parser MIT
+npm @babel/types MIT
+npm @bufbuild/protobuf (Apache-2.0 AND BSD-3-Clause)
+npm @cfworker/json-schema MIT
+npm @clack/core MIT
+npm @clack/prompts MIT
+npm @codemirror/* MIT
+npm @github/keytar MIT
+npm @google/gemini-cli Apache-2.0
+npm @graphql-typed-document-node/core MIT
+npm @iarna/toml ISC
+npm @inquirer/ansi MIT
+npm @inquirer/checkbox MIT
+npm @inquirer/confirm MIT
+npm @inquirer/core MIT
+npm @inquirer/figures MIT
+npm @inquirer/input MIT
+npm @inquirer/search MIT
+npm @inquirer/type MIT
+npm @isaacs/cliui ISC
+npm @isaacs/fs-minipass ISC
+npm @isaacs/string-locale-compare ISC
+npm @jridgewell/resolve-uri MIT
+npm @jridgewell/sourcemap-codec MIT
+npm @jridgewell/trace-mapping MIT
+npm @lezer/* MIT
+npm @linear/sdk MIT
+npm @lydell/node-pty MIT
+npm @lydell/node-pty-darwin-arm64 MIT
+npm @lydell/node-pty-darwin-x64 MIT
+npm @lydell/node-pty-linux-arm64 MIT
+npm @lydell/node-pty-linux-x64 MIT
+npm @lydell/node-pty-win32-arm64 MIT
+npm @lydell/node-pty-win32-x64 MIT
+npm @modelcontextprotocol/client Apache-2.0
+npm @modelcontextprotocol/core Apache-2.0
+npm @modelcontextprotocol/server Apache-2.0
+npm @msgpack/msgpack ISC
+npm @napi-rs/canvas MIT
+npm @napi-rs/canvas-win32-x64-msvc MIT
+npm @napi-rs/lzma MIT
+npm @napi-rs/lzma-darwin-arm64 MIT
+npm @napi-rs/lzma-darwin-x64 MIT
+npm @napi-rs/lzma-linux-arm64-gnu MIT
+npm @napi-rs/lzma-linux-arm64-musl MIT
+npm @napi-rs/lzma-linux-x64-gnu MIT
+npm @napi-rs/lzma-linux-x64-musl MIT
+npm @napi-rs/lzma-win32-arm64-msvc MIT
+npm @napi-rs/lzma-win32-x64-msvc MIT
+npm @npmcli/agent ISC
+npm @npmcli/arborist ISC
+npm @npmcli/config ISC
+npm @npmcli/fs ISC
+npm @npmcli/git ISC
+npm @npmcli/installed-package-contents ISC
+npm @npmcli/map-workspaces ISC
+npm @npmcli/metavuln-calculator ISC
+npm @npmcli/name-from-folder ISC
+npm @npmcli/node-gyp ISC
+npm @npmcli/package-json ISC
+npm @npmcli/promise-spawn ISC
+npm @npmcli/query ISC
+npm @npmcli/redact ISC
+npm @npmcli/run-script ISC
+npm @octokit/auth-token MIT
+npm @octokit/core MIT
+npm @octokit/endpoint MIT
+npm @octokit/graphql MIT
+npm @octokit/openapi-types MIT
+npm @octokit/request MIT
+npm @octokit/request-error MIT
+npm @octokit/types MIT
+npm @openai/codex Apache-2.0
+npm @openai/codex-sdk Apache-2.0
+npm @openai/codex-security Apache-2.0
+npm @pinojs/redact MIT
+npm @pkgjs/parseargs MIT
+npm @radix-ui/* MIT
+npm @scalar/openapi-types MIT
+npm @sigstore/bundle Apache-2.0
+npm @sigstore/core Apache-2.0
+npm @sigstore/protobuf-specs Apache-2.0
+npm @sigstore/sign Apache-2.0
+npm @sigstore/tuf Apache-2.0
+npm @sigstore/verify Apache-2.0
+npm @tanstack/* MIT
+npm @tiptap/* MIT
+npm @toon-format/toon MIT
+npm @tufjs/canonical-json MIT
+npm @tufjs/models MIT
+npm @types/* MIT
+npm @vscode/* MIT
+npm @xmldom/xmldom MIT
+npm @xterm/* MIT
+npm @xterm/addon-serialize MIT
+npm @xterm/headless MIT
+npm @zip.js/zip.js BSD-3-Clause
+npm abbrev ISC
+npm add-mcp Apache-2.0
+npm agent-base MIT
+npm ajv MIT
+npm ajv-formats MIT
+npm amdefine BSD-3-Clause AND MIT
+npm ansi-escapes MIT
+npm ansi-regex MIT
+npm ansi-styles MIT
+npm aproba ISC
+npm archy MIT
+npm async-lock MIT
+npm atomic-sleep MIT
+npm auto-bind MIT
+npm available-typed-arrays MIT
+npm axios MIT
+npm balanced-match MIT
+npm base64-js MIT
+npm before-after-hook Apache-2.0
+npm better-sqlite3 MIT
+npm bin-links ISC
+npm binary-extensions MIT
+npm bindings MIT
+npm bl MIT
+npm brace-expansion MIT
+npm buffer MIT
+npm cacache ISC
+npm call-bind MIT
+npm call-bind-apply-helpers MIT
+npm call-bound MIT
+npm canonicalize Apache-2.0
+npm cborg Apache-2.0
+npm chalk MIT
+npm chart.js MIT
+npm chownr ISC
+npm ci-info MIT
+npm cidr-regex BSD-2-Clause
+npm clean-git-ref Apache-2.0
+npm cli-boxes MIT
+npm cli-columns MIT
+npm cli-cursor MIT
+npm cli-truncate MIT
+npm cli-width ISC
+npm cmd-shim ISC
+npm code-excerpt MIT
+npm color-convert MIT
+npm color-name MIT
+npm commander MIT
+npm common-ancestor-path ISC
+npm content-type MIT
+npm convert-to-spaces MIT
+npm corepack MIT
+npm crc-32 Apache-2.0
+npm cross-spawn MIT
+npm cssesc MIT
+npm d3 ISC
+npm d3-* ISC
+npm dayjs MIT
+npm debug MIT
+npm decompress-response MIT
+npm deep-extend MIT
+npm define-data-property MIT
+npm detect-libc Apache-2.0
+npm diff BSD-3-Clause
+npm diff3 MIT
+npm dunder-proto MIT
+npm eastasianwidth MIT
+npm eckey-utils ISC
+npm electron MIT
+npm electron-log MIT
+npm electron-store MIT
+npm electron-updater MIT
+npm emoji-regex MIT
+npm encoding MIT
+npm end-of-stream MIT
+npm entities BSD-2-Clause
+npm env-paths MIT
+npm environment MIT
+npm err-code MIT
+npm es-define-property MIT
+npm es-errors MIT
+npm es-object-atoms MIT
+npm es-toolkit MIT
+npm escape-string-regexp MIT
+npm eventsource MIT
+npm eventsource-parser MIT
+npm evmole MIT
+npm expand-template (MIT OR WTFPL)
+npm exponential-backoff Apache-2.0
+npm express MIT
+npm fast-deep-equal MIT
+npm fast-string-truncated-width MIT
+npm fast-string-width MIT
+npm fast-uri BSD-3-Clause
+npm fast-wrap-ansi MIT
+npm fastest-levenshtein MIT
+npm fdir MIT
+npm fflate MIT
+npm file-uri-to-path MIT
+npm for-each MIT
+npm foreground-child ISC
+npm frida LGPL-2.0 WITH WxWindows-exception-3.1
+npm fs-constants MIT
+npm fs-minipass ISC
+npm function-bind MIT
+npm get-east-asian-width MIT
+npm get-intrinsic MIT
+npm get-proto MIT
+npm github-from-package MIT
+npm glob ISC
+npm gopd MIT
+npm graceful-fs ISC
+npm graphql MIT
+npm har-schema ISC
+npm has-property-descriptors MIT
+npm has-symbols MIT
+npm has-tostringtag MIT
+npm hasown MIT
+npm highlight.js BSD-3-Clause
+npm hosted-git-info ISC
+npm howler MIT
+npm http-cache-semantics BSD-2-Clause
+npm http-proxy-agent MIT
+npm https-proxy-agent MIT
+npm iconv-lite MIT
+npm ieee754 BSD-3-Clause
+npm ignore MIT
+npm ignore-walk ISC
+npm imurmurhash MIT
+npm incur MIT
+npm indent-string MIT
+npm inherits ISC
+npm ini ISC
+npm init-package-json ISC
+npm ink MIT
+npm ip-address MIT
+npm ip-regex MIT
+npm is-callable MIT
+npm is-cidr BSD-2-Clause
+npm is-fullwidth-code-point MIT
+npm is-in-ci MIT
+npm is-typed-array MIT
+npm isarray MIT
+npm isexe ISC
+npm isomorphic-git MIT
+npm jackspeak BlueOak-1.0.0
+npm jose MIT
+npm jquery MIT
+npm json-parse-even-better-errors MIT
+npm json-schema-traverse MIT
+npm json-stringify-nice ISC
+npm json-with-bigint MIT
+npm jsonc-parser MIT
+npm jsonparse MIT
+npm just-diff MIT
+npm just-diff-apply MIT
+npm libnpmaccess ISC
+npm libnpmdiff ISC
+npm libnpmexec ISC
+npm libnpmfund ISC
+npm libnpmhook ISC
+npm libnpmorg ISC
+npm libnpmpack ISC
+npm libnpmpublish ISC
+npm libnpmsearch ISC
+npm libnpmteam ISC
+npm libnpmversion ISC
+npm lodash MIT
+npm lodash.* MIT
+npm lossless-json MIT
+npm lru-cache ISC
+npm lzma-purejs BSD
+npm make-fetch-happen ISC
+npm marked MIT
+npm math-intrinsics MIT
+npm mimic-fn MIT
+npm mimic-response MIT
+npm minimatch BlueOak-1.0.0
+npm minimist MIT
+npm minimisted MIT
+npm minipass BlueOak-1.0.0
+npm minipass-collect ISC
+npm minipass-fetch MIT
+npm minipass-flush ISC
+npm minipass-pipeline ISC
+npm minipass-sized ISC
+npm minizlib MIT
+npm mkdirp-classic MIT
+npm moment MIT
+npm ms MIT
+npm mute-stream ISC
+npm napi-build-utils MIT
+npm negotiator MIT
+npm node-abi MIT
+npm node-addon-api MIT
+npm node-gyp MIT
+npm node-hid MIT or BSD
+npm nopt ISC
+npm normalize-package-data BSD-2-Clause
+npm npm Artistic-2.0
+npm npm-audit-report ISC
+npm npm-bundled ISC
+npm npm-install-checks BSD-2-Clause
+npm npm-normalize-package-bin ISC
+npm npm-package-arg ISC
+npm npm-packlist ISC
+npm npm-pick-manifest ISC
+npm npm-profile ISC
+npm npm-registry-fetch ISC
+npm npm-user-validate BSD-2-Clause
+npm on-exit-leak-free MIT
+npm once ISC
+npm onetime MIT
+npm openpgp LGPL-3.0+
+npm p-map MIT
+npm package-json-from-dist BlueOak-1.0.0
+npm pacote ISC
+npm pako (MIT AND Zlib)
+npm papaparse MIT
+npm parse-conflict-json ISC
+npm parse5 MIT
+npm patch-console MIT
+npm path-key MIT
+npm path-scurry BlueOak-1.0.0
+npm pdfjs-dist Apache-2.0
+npm pend MIT
+npm picocolors ISC
+npm picomatch MIT
+npm pify MIT
+npm pino MIT
+npm pino-abstract-transport MIT
+npm pino-std-serializers MIT
+npm pkce-challenge MIT
+npm playwright-core Apache-2.0
+npm plist MIT
+npm possible-typed-array-names MIT
+npm postcss-selector-parser MIT
+npm prebuild-install MIT
+npm prismjs MIT
+npm proc-log ISC
+npm process-warning MIT
+npm proggy ISC
+npm promise-all-reject-late ISC
+npm promise-call-limit ISC
+npm promise-retry MIT
+npm promzard ISC
+npm pump MIT
+npm pyright MIT
+npm quick-format-unescaped MIT
+npm quick-lru MIT
+npm rc (BSD-2-Clause OR MIT OR Apache-2.0)
+npm rea-agents MIT
+npm react MIT
+npm react-reconciler MIT
+npm read ISC
+npm read-cmd-shim ISC
+npm read-package-json-fast ISC
+npm readable-stream MIT
+npm real-require MIT
+npm require-from-string MIT
+npm restore-cursor MIT
+npm retry MIT
+npm safe-buffer MIT
+npm safe-stable-stringify MIT
+npm safer-buffer MIT
+npm saxes ISC
+npm scheduler MIT
+npm semver ISC
+npm serialport MIT
+npm set-function-length MIT
+npm sha.js (MIT AND BSD-3-Clause)
+npm shebang-command MIT
+npm shebang-regex MIT
+npm signal-exit ISC
+npm sigstore Apache-2.0
+npm simple-concat MIT
+npm simple-get MIT
+npm sisteransi MIT
+npm slice-ansi MIT
+npm smart-buffer MIT
+npm smol-toml BSD-3-Clause
+npm socket.io-client MIT
+npm socks MIT
+npm socks-proxy-agent MIT
+npm sonic-boom MIT
+npm spdx-correct Apache-2.0
+npm spdx-exceptions CC-BY-3.0
+npm spdx-expression-parse MIT
+npm spdx-license-ids CC0-1.0
+npm split2 ISC
+npm ssri ISC
+npm stack-utils MIT
+npm stream-chain BSD-3-Clause
+npm stream-json BSD-3-Clause
+npm string-width MIT
+npm string_decoder MIT
+npm strip-ansi MIT
+npm strip-json-comments MIT
+npm supports-color MIT
+npm tagged-tag MIT
+npm tar BlueOak-1.0.0
+npm tar-fs MIT
+npm tar-stream MIT
+npm terminal-size MIT
+npm text-table MIT
+npm thread-stream MIT
+npm three MIT
+npm tiny-relative-date MIT
+npm tinyglobby MIT
+npm to-buffer MIT
+npm tokenx MIT
+npm treeverse ISC
+npm tuf-js MIT
+npm tunnel-agent Apache-2.0
+npm type-fest (MIT OR CC0-1.0)
+npm typed-array-buffer MIT
+npm typescript Apache-2.0
+npm undici MIT
+npm unique-filename ISC
+npm unique-slug ISC
+npm universal-user-agent ISC
+npm util-deprecate MIT
+npm validate-npm-package-license Apache-2.0
+npm validate-npm-package-name ISC
+npm vscode-* MIT
+npm vue MIT
+npm walk-up-path ISC
+npm which ISC
+npm which-typed-array MIT
+npm widest-line MIT
+npm wrap-ansi MIT
+npm wrappy ISC
+npm write-file-atomic ISC
+npm ws MIT
+npm xmlbuilder MIT
+npm xmlchars MIT
+npm yallist BlueOak-1.0.0
+npm yaml ISC
+npm yauzl MIT
+npm yoga-layout MIT
+npm zod MIT
+rust addr2line Apache-2.0 OR MIT
+rust adler2 0BSD OR MIT OR Apache-2.0
+rust ahash MIT OR Apache-2.0
+rust aho-corasick Unlicense OR MIT
+rust alloc-no-stdlib BSD-3-Clause
+rust alloc-stdlib BSD-3-Clause
+rust allocator-api2 MIT OR Apache-2.0
+rust android_system_properties MIT OR Apache-2.0
+rust annotate-snippets MIT OR Apache-2.0
+rust anstream MIT OR Apache-2.0
+rust anstyle MIT OR Apache-2.0
+rust anstyle-parse MIT OR Apache-2.0
+rust anstyle-query MIT OR Apache-2.0
+rust anstyle-wincon MIT OR Apache-2.0
+rust anyhow MIT OR Apache-2.0
+rust arbitrary MIT OR Apache-2.0
+rust arrayvec MIT OR Apache-2.0
+rust ascii_tree MIT
+rust ash MIT OR Apache-2.0
+rust asn1-rs MIT OR Apache-2.0
+rust asn1-rs-derive MIT OR Apache-2.0
+rust asn1-rs-impl MIT OR Apache-2.0
+rust async-broadcast MIT OR Apache-2.0
+rust async-channel Apache-2.0 OR MIT
+rust async-executor Apache-2.0 OR MIT
+rust async-io Apache-2.0 OR MIT
+rust async-lock Apache-2.0 OR MIT
+rust async-process Apache-2.0 OR MIT
+rust async-recursion MIT OR Apache-2.0
+rust async-signal Apache-2.0 OR MIT
+rust async-task Apache-2.0 OR MIT
+rust async-trait MIT OR Apache-2.0
+rust atk MIT
+rust atk-sys MIT
+rust atomic-waker Apache-2.0 OR MIT
+rust autocfg Apache-2.0 OR MIT
+rust aws-lc-rs ISC AND (Apache-2.0 OR ISC)
+rust backtrace MIT OR Apache-2.0
+rust backtrace-ext MIT OR Apache-2.0
+rust base16ct Apache-2.0 OR MIT
+rust base64 MIT OR Apache-2.0
+rust base64ct Apache-2.0 OR MIT
+rust bit-set Apache-2.0 OR MIT
+rust bit-vec Apache-2.0 OR MIT
+rust bitflags MIT OR Apache-2.0
+rust bitvec MIT
+rust block-buffer MIT OR Apache-2.0
+rust block2 MIT
+rust blocking Apache-2.0 OR MIT
+rust brotli BSD-3-Clause AND MIT
+rust brotli-decompressor BSD-3-Clause OR MIT
+rust bstr MIT OR Apache-2.0
+rust bumpalo MIT OR Apache-2.0
+rust bytemuck Zlib OR Apache-2.0 OR MIT
+rust byteorder Unlicense OR MIT
+rust bytes MIT
+rust cairo-rs MIT
+rust cairo-sys-rs MIT
+rust camino MIT OR Apache-2.0
+rust cargo-platform MIT OR Apache-2.0
+rust cargo_metadata MIT
+rust cargo_toml Apache-2.0 OR MIT
+rust cc MIT OR Apache-2.0
+rust cesu8 Apache-2.0 OR MIT
+rust cfb MIT
+rust cfg-expr MIT OR Apache-2.0
+rust cfg-if MIT OR Apache-2.0
+rust cfg_aliases MIT
+rust chacha20 MIT OR Apache-2.0
+rust chrono MIT OR Apache-2.0
+rust clap MIT OR Apache-2.0
+rust clap_builder MIT OR Apache-2.0
+rust clap_derive MIT OR Apache-2.0
+rust clap_lex MIT OR Apache-2.0
+rust cmake MIT OR Apache-2.0
+rust cmov Apache-2.0 OR MIT
+rust cobs MIT OR Apache-2.0
+rust codespan-reporting Apache-2.0
+rust colorchoice MIT OR Apache-2.0
+rust combine MIT
+rust concurrent-queue Apache-2.0 OR MIT
+rust confy MIT
+rust console MIT
+rust const-oid Apache-2.0 OR MIT
+rust constant_time_eq CC0-1.0 OR MIT-0 OR Apache-2.0
+rust convert_case MIT
+rust cookie MIT OR Apache-2.0
+rust core-foundation MIT OR Apache-2.0
+rust core-foundation-sys MIT OR Apache-2.0
+rust core-graphics MIT OR Apache-2.0
+rust core-graphics-types MIT OR Apache-2.0
+rust core_detect MIT OR Apache-2.0
+rust cosmic-text MIT OR Apache-2.0
+rust countme MIT OR Apache-2.0
+rust cpal Apache-2.0
+rust cpp_demangle MIT OR Apache-2.0
+rust cpubits MIT OR Apache-2.0
+rust cpufeatures MIT OR Apache-2.0
+rust cranelift-assembler-x64 Apache-2.0 WITH LLVM-exception
+rust cranelift-assembler-x64-meta Apache-2.0 WITH LLVM-exception
+rust cranelift-bforest Apache-2.0 WITH LLVM-exception
+rust cranelift-bitset Apache-2.0 WITH LLVM-exception
+rust cranelift-codegen Apache-2.0 WITH LLVM-exception
+rust cranelift-codegen-meta Apache-2.0 WITH LLVM-exception
+rust cranelift-codegen-shared Apache-2.0 WITH LLVM-exception
+rust cranelift-control Apache-2.0 WITH LLVM-exception
+rust cranelift-entity Apache-2.0 WITH LLVM-exception
+rust cranelift-frontend Apache-2.0 WITH LLVM-exception
+rust cranelift-isle Apache-2.0 WITH LLVM-exception
+rust cranelift-native Apache-2.0 WITH LLVM-exception
+rust cranelift-srcgen Apache-2.0 WITH LLVM-exception
+rust crc32fast MIT OR Apache-2.0
+rust crossbeam-channel MIT OR Apache-2.0
+rust crossbeam-deque MIT OR Apache-2.0
+rust crossbeam-epoch MIT OR Apache-2.0
+rust crossbeam-utils MIT OR Apache-2.0
+rust crypto-bigint Apache-2.0 OR MIT
+rust crypto-common MIT OR Apache-2.0
+rust crypto-primes Apache-2.0 OR MIT
+rust cssparser MPL-2.0
+rust cssparser-macros MPL-2.0
+rust csv Unlicense OR MIT
+rust csv-core Unlicense OR MIT
+rust ctor Apache-2.0 OR MIT
+rust ctrlc MIT OR Apache-2.0
+rust ctutils Apache-2.0 OR MIT
+rust cxx MIT OR Apache-2.0
+rust cxx-build MIT OR Apache-2.0
+rust cxxbridge-cmd MIT OR Apache-2.0
+rust cxxbridge-flags MIT OR Apache-2.0
+rust cxxbridge-macro MIT OR Apache-2.0
+rust daachorse MIT OR Apache-2.0
+rust darling MIT
+rust darling_core MIT
+rust darling_macro MIT
+rust data-encoding MIT
+rust dataview MIT
+rust dbus Apache-2.0 OR MIT
+rust defmt MIT OR Apache-2.0
+rust defmt-macros MIT OR Apache-2.0
+rust defmt-parser MIT OR Apache-2.0
+rust der Apache-2.0 OR MIT
+rust der-parser MIT OR Apache-2.0
+rust deranged MIT OR Apache-2.0
+rust derive_more MIT
+rust derive_more-impl MIT
+rust derive_pod MIT
+rust dialoguer MIT
+rust digest MIT OR Apache-2.0
+rust dirs MIT OR Apache-2.0
+rust dirs-sys MIT OR Apache-2.0
+rust dispatch2 Zlib OR Apache-2.0 OR MIT
+rust displaydoc MIT OR Apache-2.0
+rust dlopen2 MIT
+rust dlopen2_derive MIT
+rust dom_query MIT
+rust dpi Apache-2.0 AND MIT
+rust dsa Apache-2.0 OR MIT
+rust dtoa MIT OR Apache-2.0
+rust dtoa-short MPL-2.0
+rust dunce CC0-1.0 OR MIT-0 OR Apache-2.0
+rust dyn-clone MIT OR Apache-2.0
+rust ecdsa Apache-2.0 OR MIT
+rust either MIT OR Apache-2.0
+rust elliptic-curve Apache-2.0 OR MIT
+rust embed-resource MIT
+rust embed_plist MIT OR Apache-2.0
+rust embedded-io MIT OR Apache-2.0
+rust encode_unicode Apache-2.0 OR MIT
+rust encoding_rs (Apache-2.0 OR MIT) AND BSD-3-Clause
+rust endi MIT
+rust enumflags2 MIT OR Apache-2.0
+rust enumflags2_derive MIT OR Apache-2.0
+rust equivalent Apache-2.0 OR MIT
+rust erased-serde MIT OR Apache-2.0
+rust errno MIT OR Apache-2.0
+rust etherparse MIT OR Apache-2.0
+rust event-listener Apache-2.0 OR MIT
+rust event-listener-strategy Apache-2.0 OR MIT
+rust evtx MIT OR Apache-2.0
+rust fallible-iterator MIT OR Apache-2.0
+rust fallible-streaming-iterator MIT OR Apache-2.0
+rust fastrand Apache-2.0 OR MIT
+rust faststr MIT OR Apache-2.0
+rust fdeflate MIT OR Apache-2.0
+rust ferrisetw MIT OR Apache-2.0
+rust ff MIT OR Apache-2.0
+rust fiat-crypto MIT OR Apache-2.0 OR BSD-1-Clause
+rust field-offset MIT OR Apache-2.0
+rust find-msvc-tools MIT OR Apache-2.0
+rust flate2 MIT OR Apache-2.0
+rust fnv Apache-2.0 OR MIT
+rust foldhash Zlib
+rust foreign-types MIT OR Apache-2.0
+rust foreign-types-macros MIT OR Apache-2.0
+rust foreign-types-shared MIT OR Apache-2.0
+rust form_urlencoded MIT OR Apache-2.0
+rust funty MIT
+rust futures MIT OR Apache-2.0
+rust futures-channel MIT OR Apache-2.0
+rust futures-core MIT OR Apache-2.0
+rust futures-executor MIT OR Apache-2.0
+rust futures-io MIT OR Apache-2.0
+rust futures-lite Apache-2.0 OR MIT
+rust futures-macro MIT OR Apache-2.0
+rust futures-sink MIT OR Apache-2.0
+rust futures-task MIT OR Apache-2.0
+rust futures-util MIT OR Apache-2.0
+rust gdk MIT
+rust gdk-pixbuf MIT
+rust gdk-pixbuf-sys MIT
+rust gdk-sys MIT
+rust gdkwayland-sys MIT
+rust gdkx11 MIT
+rust gdkx11-sys MIT
+rust generic-array MIT
+rust getrandom MIT OR Apache-2.0
+rust gif MIT OR Apache-2.0
+rust gimli MIT OR Apache-2.0
+rust gio MIT
+rust gio-sys MIT
+rust git-version BSD-2-Clause
+rust git-version-macro BSD-2-Clause
+rust glib MIT
+rust glib-macros MIT
+rust glib-sys MIT
+rust glob MIT OR Apache-2.0
+rust globset Unlicense OR MIT
+rust globwalk MIT
+rust gobject-sys MIT
+rust goblin MIT
+rust group MIT OR Apache-2.0
+rust gtk MIT
+rust gtk-sys MIT
+rust gtk3-macros MIT
+rust h2 MIT
+rust half MIT OR Apache-2.0
+rust hashbrown MIT OR Apache-2.0
+rust hashlink MIT OR Apache-2.0
+rust heck MIT OR Apache-2.0
+rust hermit-abi MIT OR Apache-2.0
+rust hex MIT OR Apache-2.0
+rust hmac MIT OR Apache-2.0
+rust home MIT OR Apache-2.0
+rust html5ever MIT OR Apache-2.0
+rust http MIT OR Apache-2.0
+rust http-body MIT
+rust http-body-util MIT
+rust httparse MIT OR Apache-2.0
+rust hybrid-array MIT OR Apache-2.0
+rust hyper MIT
+rust hyper-rustls Apache-2.0 OR ISC OR MIT
+rust hyper-util MIT
+rust iana-time-zone MIT OR Apache-2.0
+rust iana-time-zone-haiku MIT OR Apache-2.0
+rust iced_* MIT
+rust ico MIT
+rust icu_collections Unicode-3.0
+rust icu_locale_core Unicode-3.0
+rust icu_locale_fallback Unicode-3.0
+rust icu_locale_fallback_data Unicode-3.0
+rust icu_normalizer Unicode-3.0
+rust icu_normalizer_data Unicode-3.0
+rust icu_properties Unicode-3.0
+rust icu_properties_data Unicode-3.0
+rust icu_provider Unicode-3.0
+rust icu_segmenter Unicode-3.0
+rust icu_segmenter_data Unicode-3.0
+rust id-arena MIT OR Apache-2.0
+rust ident_case MIT OR Apache-2.0
+rust idna MIT OR Apache-2.0
+rust idna_adapter Apache-2.0 OR MIT
+rust ignore Unlicense OR MIT
+rust image MIT OR Apache-2.0
+rust indexmap Apache-2.0 OR MIT
+rust indoc MIT OR Apache-2.0
+rust infer MIT
+rust intaglio Apache-2.0 OR MIT
+rust inventory MIT OR Apache-2.0
+rust ipnet MIT OR Apache-2.0
+rust is-docker MIT
+rust is-wsl MIT
+rust is_ci ISC
+rust is_terminal_polyfill MIT OR Apache-2.0
+rust itertools MIT OR Apache-2.0
+rust itoa MIT OR Apache-2.0
+rust javascriptcore-rs MIT
+rust javascriptcore-rs-sys MIT
+rust jiff Unlicense OR MIT
+rust jiff-core Unlicense OR MIT
+rust jiff-static Unlicense OR MIT
+rust jiff-tzdb Unlicense OR MIT
+rust jiff-tzdb-platform Unlicense OR MIT
+rust jni MIT OR Apache-2.0
+rust jni-macros MIT OR Apache-2.0
+rust jni-sys MIT OR Apache-2.0
+rust jni-sys-macros MIT OR Apache-2.0
+rust jobserver MIT OR Apache-2.0
+rust js-sys MIT OR Apache-2.0
+rust json-patch MIT OR Apache-2.0
+rust jsonptr MIT OR Apache-2.0
+rust keyboard-types MIT OR Apache-2.0
+rust lazy_static MIT OR Apache-2.0
+rust leb128fmt MIT OR Apache-2.0
+rust libappindicator Apache-2.0 OR MIT
+rust libappindicator-sys Apache-2.0 OR MIT
+rust libc MIT OR Apache-2.0
+rust libdbus-sys Apache-2.0 OR MIT
+rust libloading ISC
+rust libm MIT
+rust libredox MIT
+rust libsqlite3-sys MIT
+rust lief Apache-2.0
+rust lief-build Apache-2.0
+rust lief-ffi Apache-2.0
+rust link-cplusplus MIT OR Apache-2.0
+rust link-section Apache-2.0 OR MIT
+rust linux-raw-sys Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rust litemap Unicode-3.0
+rust lock_api MIT OR Apache-2.0
+rust log MIT OR Apache-2.0
+rust logos MIT OR Apache-2.0
+rust logos-codegen MIT OR Apache-2.0
+rust logos-derive MIT OR Apache-2.0
+rust lru MIT
+rust lru-slab MIT OR Apache-2.0 OR Zlib
+rust lyon_* MIT OR Apache-2.0
+rust mach2 BSD-2-Clause OR MIT OR Apache-2.0
+rust markup5ever MIT OR Apache-2.0
+rust maxminddb ISC
+rust md-5 MIT OR Apache-2.0
+rust md2 MIT OR Apache-2.0
+rust memchr Unlicense OR MIT
+rust memfd MIT OR Apache-2.0
+rust memmap2 MIT OR Apache-2.0
+rust memoffset MIT
+rust mft MIT OR Apache-2.0
+rust miette Apache-2.0
+rust miette-derive Apache-2.0
+rust mime MIT OR Apache-2.0
+rust minimal-lexical MIT OR Apache-2.0
+rust miniz_oxide MIT OR Zlib OR Apache-2.0
+rust mio MIT
+rust muda Apache-2.0 OR MIT
+rust multiversion_no_op Apache-2.0 OR MIT
+rust munge MIT
+rust munge_macro MIT
+rust naga MIT OR Apache-2.0
+rust napi MIT
+rust napi-build MIT
+rust napi-derive MIT
+rust napi-derive-backend MIT
+rust napi-sys MIT
+rust native-tls MIT OR Apache-2.0
+rust ndk MIT OR Apache-2.0
+rust ndk-context MIT OR Apache-2.0
+rust ndk-sys MIT OR Apache-2.0
+rust new_debug_unreachable MIT
+rust nix MIT
+rust no-std-compat MIT
+rust nohash-hasher Apache-2.0 OR MIT
+rust nom MIT
+rust num MIT OR Apache-2.0
+rust num-bigint MIT OR Apache-2.0
+rust num-complex MIT OR Apache-2.0
+rust num-conv MIT OR Apache-2.0
+rust num-derive MIT OR Apache-2.0
+rust num-integer MIT OR Apache-2.0
+rust num-iter MIT OR Apache-2.0
+rust num-rational MIT OR Apache-2.0
+rust num-traits MIT OR Apache-2.0
+rust num_enum BSD-3-Clause OR MIT OR Apache-2.0
+rust num_enum_derive BSD-3-Clause OR MIT OR Apache-2.0
+rust objc2 MIT
+rust objc2-app-kit Zlib OR Apache-2.0 OR MIT
+rust objc2-cloud-kit Zlib OR Apache-2.0 OR MIT
+rust objc2-core-data Zlib OR Apache-2.0 OR MIT
+rust objc2-core-foundation Zlib OR Apache-2.0 OR MIT
+rust objc2-core-graphics Zlib OR Apache-2.0 OR MIT
+rust objc2-core-image Zlib OR Apache-2.0 OR MIT
+rust objc2-core-location Zlib OR Apache-2.0 OR MIT
+rust objc2-core-text Zlib OR Apache-2.0 OR MIT
+rust objc2-encode MIT
+rust objc2-exception-helper Zlib OR Apache-2.0 OR MIT
+rust objc2-foundation MIT
+rust objc2-io-surface Zlib OR Apache-2.0 OR MIT
+rust objc2-quartz-core Zlib OR Apache-2.0 OR MIT
+rust objc2-ui-kit Zlib OR Apache-2.0 OR MIT
+rust objc2-uniform-type-identifiers Zlib OR Apache-2.0 OR MIT
+rust objc2-user-notifications Zlib OR Apache-2.0 OR MIT
+rust objc2-web-kit Zlib OR Apache-2.0 OR MIT
+rust object Apache-2.0 OR MIT
+rust oid-registry MIT OR Apache-2.0
+rust once_cell MIT OR Apache-2.0
+rust once_cell_polyfill MIT OR Apache-2.0
+rust open MIT
+rust openssl Apache-2.0
+rust openssl-macros MIT OR Apache-2.0
+rust openssl-probe MIT OR Apache-2.0
+rust openssl-sys MIT
+rust option-ext MPL-2.0
+rust ordered-stream MIT OR Apache-2.0
+rust os_pipe MIT
+rust owo-colors MIT
+rust p256 Apache-2.0 OR MIT
+rust p384 Apache-2.0 OR MIT
+rust pango MIT
+rust pango-sys MIT
+rust parking Apache-2.0 OR MIT
+rust parking_lot MIT OR Apache-2.0
+rust parking_lot_core MIT OR Apache-2.0
+rust pcap MIT OR Apache-2.0
+rust pelite MIT
+rust pelite-macros MIT
+rust pem-rfc7468 Apache-2.0 OR MIT
+rust percent-encoding MIT OR Apache-2.0
+rust phf MIT
+rust phf_codegen MIT
+rust phf_generator MIT
+rust phf_macros MIT
+rust phf_shared MIT
+rust pin-project-lite Apache-2.0 OR MIT
+rust piper MIT OR Apache-2.0
+rust pkcs1 Apache-2.0 OR MIT
+rust pkcs8 Apache-2.0 OR MIT
+rust pkg-config MIT OR Apache-2.0
+rust plain MIT OR Apache-2.0
+rust plist MIT
+rust plotters MIT
+rust png MIT OR Apache-2.0
+rust polling Apache-2.0 OR MIT
+rust portable-atomic Apache-2.0 OR MIT
+rust postcard MIT OR Apache-2.0
+rust potential_utf Unicode-3.0
+rust powerfmt MIT OR Apache-2.0
+rust ppv-lite86 MIT OR Apache-2.0
+rust precomputed-hash MIT
+rust primefield Apache-2.0 OR MIT
+rust primeorder Apache-2.0 OR MIT
+rust proc-macro-crate MIT OR Apache-2.0
+rust proc-macro2 MIT OR Apache-2.0
+rust protobuf MIT
+rust protobuf-codegen MIT
+rust protobuf-parse MIT
+rust protobuf-support MIT
+rust psl MIT OR Apache-2.0
+rust psl-types MIT OR Apache-2.0
+rust ptr_meta MIT
+rust ptr_meta_derive MIT
+rust pulldown-cmark* MIT
+rust pulley-interpreter Apache-2.0 WITH LLVM-exception
+rust pulley-macros Apache-2.0 WITH LLVM-exception
+rust pyo3 MIT OR Apache-2.0
+rust pyo3-build-config MIT OR Apache-2.0
+rust pyo3-ffi MIT OR Apache-2.0
+rust pyo3-macros MIT OR Apache-2.0
+rust pyo3-macros-backend MIT OR Apache-2.0
+rust quick-xml MIT
+rust quinn MIT OR Apache-2.0
+rust quinn-proto MIT OR Apache-2.0
+rust quinn-udp MIT OR Apache-2.0
+rust quote MIT OR Apache-2.0
+rust r-efi MIT OR Apache-2.0 OR LGPL-2.1-or-later
+rust radium MIT
+rust rancor MIT
+rust rand MIT OR Apache-2.0
+rust rand_chacha MIT OR Apache-2.0
+rust rand_core MIT OR Apache-2.0
+rust rand_pcg MIT OR Apache-2.0
+rust raw-window-handle MIT OR Apache-2.0 OR Zlib
+rust rayon MIT OR Apache-2.0
+rust rayon-core MIT OR Apache-2.0
+rust read-fonts MIT OR Apache-2.0
+rust redox_syscall MIT
+rust redox_users MIT
+rust ref-cast MIT OR Apache-2.0
+rust ref-cast-impl MIT OR Apache-2.0
+rust regalloc2 Apache-2.0 WITH LLVM-exception
+rust regex MIT OR Apache-2.0
+rust regex-automata MIT OR Apache-2.0
+rust regex-syntax MIT OR Apache-2.0
+rust rend MIT
+rust reqwest MIT OR Apache-2.0
+rust rfc6979 Apache-2.0 OR MIT
+rust rfd MIT
+rust ring Apache-2.0 AND ISC
+rust rkyv MIT
+rust rkyv_derive MIT
+rust rodio MIT OR Apache-2.0
+rust rowan MIT OR Apache-2.0
+rust roxmltree MIT OR Apache-2.0
+rust rsa MIT OR Apache-2.0
+rust rsqlite-vfs MIT
+rust rusqlite MIT
+rust rustc-demangle MIT OR Apache-2.0
+rust rustc-hash Apache-2.0 OR MIT
+rust rustc_version MIT OR Apache-2.0
+rust rusticata-macros MIT OR Apache-2.0
+rust rustix Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rust rustls Apache-2.0 OR ISC OR MIT
+rust rustls-native-certs Apache-2.0 OR ISC OR MIT
+rust rustls-pki-types MIT OR Apache-2.0
+rust rustls-platform-verifier MIT OR Apache-2.0
+rust rustls-platform-verifier-android MIT OR Apache-2.0
+rust rustls-webpki ISC
+rust rustversion MIT OR Apache-2.0
+rust ruzstd MIT
+rust ryu Apache-2.0 OR BSL-1.0
+rust same-file Unlicense OR MIT
+rust schannel MIT
+rust schemars MIT
+rust schemars_derive MIT
+rust scopeguard MIT OR Apache-2.0
+rust scratch MIT OR Apache-2.0
+rust scroll MIT
+rust scroll_derive MIT
+rust sec1 Apache-2.0 OR MIT
+rust security-framework MIT OR Apache-2.0
+rust security-framework-sys MIT OR Apache-2.0
+rust selectors MPL-2.0
+rust semver MIT OR Apache-2.0
+rust serde MIT OR Apache-2.0
+rust serde-untagged MIT OR Apache-2.0
+rust serde_core MIT OR Apache-2.0
+rust serde_derive MIT OR Apache-2.0
+rust serde_derive_internals MIT OR Apache-2.0
+rust serde_json MIT OR Apache-2.0
+rust serde_repr MIT OR Apache-2.0
+rust serde_spanned MIT OR Apache-2.0
+rust serde_with MIT OR Apache-2.0
+rust serde_with_macros MIT OR Apache-2.0
+rust serdect Apache-2.0 OR MIT
+rust serialize-to-javascript MIT OR Apache-2.0
+rust serialize-to-javascript-impl MIT OR Apache-2.0
+rust servo_arc MIT OR Apache-2.0
+rust sha1 MIT OR Apache-2.0
+rust sha2 MIT OR Apache-2.0
+rust shared_child MIT
+rust shell-words MIT OR Apache-2.0
+rust shlex MIT OR Apache-2.0
+rust signal-hook-registry MIT OR Apache-2.0
+rust signature Apache-2.0 OR MIT
+rust simd-adler32 MIT
+rust simd_cesu8 Apache-2.0 OR MIT
+rust simdutf8 MIT OR Apache-2.0
+rust simplelog MIT OR Apache-2.0
+rust siphasher MIT OR Apache-2.0
+rust skrifa MIT OR Apache-2.0
+rust slab MIT
+rust slotmap Zlib
+rust smallvec MIT OR Apache-2.0
+rust socket2 MIT OR Apache-2.0
+rust sonic-number Apache-2.0
+rust sonic-rs Apache-2.0
+rust sonic-simd Apache-2.0
+rust soup3 MIT
+rust soup3-sys MIT
+rust spki Apache-2.0 OR MIT
+rust sqlite-wasm-rs MIT
+rust stable_deref_trait MIT OR Apache-2.0
+rust static_vcruntime MIT OR Apache-2.0 OR Zlib
+rust string_cache MIT OR Apache-2.0
+rust string_cache_codegen MIT OR Apache-2.0
+rust strsim MIT
+rust strum_macros MIT
+rust subtle BSD-3-Clause
+rust supports-color Apache-2.0
+rust supports-hyperlinks Apache-2.0
+rust supports-unicode Apache-2.0
+rust swift-rs MIT OR Apache-2.0
+rust symphonia* MPL-2.0
+rust syn MIT OR Apache-2.0
+rust sync_wrapper Apache-2.0
+rust synstructure MIT
+rust system-configuration MIT OR Apache-2.0
+rust system-configuration-sys MIT OR Apache-2.0
+rust system-deps MIT OR Apache-2.0
+rust tao Apache-2.0
+rust tao-macros MIT OR Apache-2.0
+rust tap MIT
+rust target-lexicon Apache-2.0 WITH LLVM-exception
+rust tauri Apache-2.0 OR MIT
+rust tauri-build Apache-2.0 OR MIT
+rust tauri-codegen Apache-2.0 OR MIT
+rust tauri-macros Apache-2.0 OR MIT
+rust tauri-plugin Apache-2.0 OR MIT
+rust tauri-plugin-dialog Apache-2.0 OR MIT
+rust tauri-plugin-fs Apache-2.0 OR MIT
+rust tauri-plugin-opener Apache-2.0 OR MIT
+rust tauri-plugin-shell Apache-2.0 OR MIT
+rust tauri-runtime Apache-2.0 OR MIT
+rust tauri-runtime-wry Apache-2.0 OR MIT
+rust tauri-utils Apache-2.0 OR MIT
+rust tauri-winres MIT
+rust tempfile MIT OR Apache-2.0
+rust tendril MIT OR Apache-2.0
+rust termcolor Unlicense OR MIT
+rust terminal_size MIT OR Apache-2.0
+rust text-size MIT OR Apache-2.0
+rust textwrap MIT
+rust thiserror MIT OR Apache-2.0
+rust thiserror-impl MIT OR Apache-2.0
+rust tiff MIT
+rust time MIT OR Apache-2.0
+rust time-core MIT OR Apache-2.0
+rust time-macros MIT OR Apache-2.0
+rust tiny-skia* BSD-3-Clause
+rust tinystr Unicode-3.0
+rust tinyvec Zlib OR Apache-2.0 OR MIT
+rust tinyzip MIT
+rust tlsh2 Apache-2.0 OR BSD-3-Clause
+rust tokio MIT
+rust tokio-macros MIT
+rust tokio-rustls MIT OR Apache-2.0
+rust tokio-util MIT
+rust toml MIT OR Apache-2.0
+rust toml_datetime MIT OR Apache-2.0
+rust toml_edit MIT OR Apache-2.0
+rust toml_parser MIT OR Apache-2.0
+rust toml_writer MIT OR Apache-2.0
+rust tower MIT
+rust tower-http MIT
+rust tower-layer MIT
+rust tower-service MIT
+rust tracing MIT
+rust tracing-attributes MIT
+rust tracing-core MIT
+rust tray-icon MIT OR Apache-2.0
+rust try-lock MIT
+rust twox-hash MIT
+rust typed-path MIT OR Apache-2.0
+rust typeid MIT OR Apache-2.0
+rust typenum MIT OR Apache-2.0
+rust uds_windows MIT
+rust unicode-ident (MIT OR Apache-2.0) AND Unicode-3.0
+rust unicode-segmentation MIT OR Apache-2.0
+rust unicode-width MIT OR Apache-2.0
+rust unindent MIT OR Apache-2.0
+rust untrusted ISC
+rust ureq MIT OR Apache-2.0
+rust ureq-proto MIT OR Apache-2.0
+rust url MIT OR Apache-2.0
+rust urlpattern MIT
+rust utf16-simd MIT OR Apache-2.0
+rust utf8-zero MIT OR Apache-2.0
+rust utf8_iter Apache-2.0 OR MIT
+rust utf8parse Apache-2.0 OR MIT
+rust utf_types Apache-2.0 OR MIT
+rust uuid Apache-2.0 OR MIT
+rust vcpkg MIT OR Apache-2.0
+rust version-compare MIT
+rust version_check MIT OR Apache-2.0
+rust vswhom MIT
+rust vswhom-sys MIT
+rust walkdir Unlicense OR MIT
+rust walrus MIT OR Apache-2.0
+rust walrus-macro MIT OR Apache-2.0
+rust want MIT
+rust wasi Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rust wasip2 Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rust wasm-bindgen MIT OR Apache-2.0
+rust wasm-bindgen-futures MIT OR Apache-2.0
+rust wasm-bindgen-macro MIT OR Apache-2.0
+rust wasm-bindgen-macro-support MIT OR Apache-2.0
+rust wasm-bindgen-shared MIT OR Apache-2.0
+rust wasm-encoder Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rust wasm-streams MIT OR Apache-2.0
+rust wasmparser Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rust wasmprinter Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rust wasmtime Apache-2.0 WITH LLVM-exception
+rust wasmtime-environ Apache-2.0 WITH LLVM-exception
+rust wasmtime-internal-component-util Apache-2.0 WITH LLVM-exception
+rust wasmtime-internal-core Apache-2.0 WITH LLVM-exception
+rust wasmtime-internal-cranelift Apache-2.0 WITH LLVM-exception
+rust wasmtime-internal-fiber Apache-2.0 WITH LLVM-exception
+rust wasmtime-internal-jit-debug Apache-2.0 WITH LLVM-exception
+rust wasmtime-internal-jit-icache-coherence Apache-2.0 WITH LLVM-exception
+rust wasmtime-internal-unwinder Apache-2.0 WITH LLVM-exception
+rust wasmtime-internal-versioned-export-macros Apache-2.0 WITH LLVM-exception
+rust web-sys MIT OR Apache-2.0
+rust web-time MIT OR Apache-2.0
+rust web_atoms MIT OR Apache-2.0
+rust webkit2gtk MIT
+rust webkit2gtk-sys MIT
+rust webpki-root-certs CDLA-Permissive-2.0
+rust webview2-com MIT
+rust webview2-com-macros MIT
+rust webview2-com-sys MIT
+rust wgpu* MIT OR Apache-2.0
+rust which MIT
+rust widestring MIT OR Apache-2.0
+rust winapi MIT OR Apache-2.0
+rust winapi-i686-pc-windows-gnu MIT OR Apache-2.0
+rust winapi-util Unlicense OR MIT
+rust winapi-x86_64-pc-windows-gnu MIT OR Apache-2.0
+rust window-vibrancy Apache-2.0 OR MIT
+rust windows MIT OR Apache-2.0
+rust windows* MIT OR Apache-2.0
+rust windows-collections MIT OR Apache-2.0
+rust windows-core MIT OR Apache-2.0
+rust windows-future MIT OR Apache-2.0
+rust windows-implement MIT OR Apache-2.0
+rust windows-interface MIT OR Apache-2.0
+rust windows-link MIT OR Apache-2.0
+rust windows-numerics MIT OR Apache-2.0
+rust windows-reference MIT OR Apache-2.0
+rust windows-registry MIT OR Apache-2.0
+rust windows-result MIT OR Apache-2.0
+rust windows-service MIT OR Apache-2.0
+rust windows-strings MIT OR Apache-2.0
+rust windows-sys MIT OR Apache-2.0
+rust windows-targets MIT OR Apache-2.0
+rust windows-threading MIT OR Apache-2.0
+rust windows-time MIT OR Apache-2.0
+rust windows-version MIT OR Apache-2.0
+rust windows_aarch64_gnullvm MIT OR Apache-2.0
+rust windows_aarch64_msvc MIT OR Apache-2.0
+rust windows_i686_gnu MIT OR Apache-2.0
+rust windows_i686_gnullvm MIT OR Apache-2.0
+rust windows_i686_msvc MIT OR Apache-2.0
+rust windows_x86_64_gnu MIT OR Apache-2.0
+rust windows_x86_64_gnullvm MIT OR Apache-2.0
+rust windows_x86_64_msvc MIT OR Apache-2.0
+rust winnow MIT
+rust winreg MIT
+rust wit-bindgen Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+rust wnaf Apache-2.0 OR MIT
+rust writeable Unicode-3.0
+rust wry Apache-2.0 OR MIT
+rust wyz MIT
+rust x11 MIT
+rust x11-dl MIT
+rust x509-parser MIT OR Apache-2.0
+rust yansi MIT OR Apache-2.0
+rust yara-x BSD-3-Clause
+rust yara-x-macros BSD-3-Clause
+rust yara-x-parser BSD-3-Clause
+rust yara-x-proto BSD-3-Clause
+rust yoke Unicode-3.0
+rust yoke-derive Unicode-3.0
+rust zbus MIT
+rust zbus_macros MIT
+rust zbus_names MIT
+rust zcheapstr MIT
+rust zerocopy BSD-2-Clause OR Apache-2.0 OR MIT
+rust zerocopy-derive BSD-2-Clause OR Apache-2.0 OR MIT
+rust zerofrom Unicode-3.0
+rust zerofrom-derive Unicode-3.0
+rust zeroize Apache-2.0 OR MIT
+rust zeroize_derive Apache-2.0 OR MIT
+rust zerotrie Unicode-3.0
+rust zerovec Unicode-3.0
+rust zerovec-derive Unicode-3.0
+rust zip MIT
+rust zlib-rs Zlib
+rust zmij MIT
+rust zopfli Apache-2.0
+rust zvariant MIT
+rust zvariant_derive MIT
+rust zvariant_utils MIT

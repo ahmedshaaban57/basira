@@ -29,7 +29,7 @@ impl Default for Limits {
         Self {
             max_files: 20_000,
             max_bytes: 2 * 1024 * 1024 * 1024,
-            max_file_bytes: 256 * 1024 * 1024,
+            max_file_bytes: 512 * 1024 * 1024,
         }
     }
 }
@@ -87,6 +87,17 @@ pub struct Program {
     pub product: Option<String>,
     #[serde(default)]
     pub version: Option<String>,
+    /// What its maker wrote about it, such as "A Bittorrent Client".
+    #[serde(default)]
+    pub about: Option<String>,
+    #[serde(default)]
+    pub built_with: Vec<String>,
+    /// `window` or `terminal`.
+    #[serde(default)]
+    pub interface: Option<String>,
+    /// Whether Windows accepts its signature. `None` when that wasn't checked.
+    #[serde(default)]
+    pub trusted: Option<bool>,
     pub is_dotnet: bool,
     pub is_pyinstaller: bool,
 }
@@ -294,9 +305,14 @@ fn study(
 ) -> Vec<Program> {
     let mut budget = limits.max_bytes;
     let mut left_out = 0;
-    let chosen: Vec<&Entry> = files
-        .iter()
-        .filter(|f| looks_runnable(f))
+    let mut runnable: Vec<&Entry> = files.iter().filter(|f| looks_runnable(f)).collect();
+    // When not all fits, the app's own programs matter more than huge libraries.
+    runnable.sort_by_key(|f| {
+        let program = extension(f) == "exe";
+        (!program, f.relative.matches('/').count(), f.size)
+    });
+    let chosen: Vec<&Entry> = runnable
+        .into_iter()
         .filter(|f| {
             // Hashes read the whole file, so its full size counts.
             let fits = f.size <= budget;
@@ -386,6 +402,10 @@ fn summarize(file: &Entry, report: &Report) -> Program {
         company: info("CompanyName"),
         product: info("ProductName"),
         version: info("ProductVersion").or_else(|| info("FileVersion")),
+        about: info("FileDescription"),
+        built_with: report.identity.built_with.clone(),
+        interface: structure.and_then(|s| s.interface.clone()),
+        trusted: report.signature.as_ref().map(|s| s.is_valid()),
         is_dotnet: report.identity.is_dotnet,
         is_pyinstaller: report.identity.is_pyinstaller,
     }
@@ -417,6 +437,9 @@ fn runtimes(files: &[Entry], programs: &[Program]) -> Vec<Runtime> {
             "flutter_windows.dll" => add("Flutter", has),
             "unityplayer.dll" => add("Unity game engine", has),
             "jvm.dll" => add("Java", has),
+            "xul.dll" => add("Firefox's engine (web pages and JavaScript)", has),
+            _ if name.starts_with("wxmsw") || name.starts_with("wxbase") => add("wxWidgets", has),
+            _ if name.starts_with("libgtk-") => add("GTK", has),
             "coreclr.dll" | "hostfxr.dll" => add(".NET", has),
             _ if name.ends_with(".runtimeconfig.json") => add(".NET", has),
             _ if name.starts_with("qt5core") || name.starts_with("qt6core") => add("Qt", has),
@@ -435,6 +458,28 @@ fn runtimes(files: &[Entry], programs: &[Program]) -> Vec<Runtime> {
     if let Some(program) = programs.iter().find(|p| p.is_dotnet) {
         add(".NET", format!("{} is .NET code.", program.path));
     }
+    // Frameworks bring programs in other languages, so those would only confuse.
+    let web = ["Electron", "Firefox", "Java", "NW.js"]
+        .iter()
+        .any(|w| found.iter().any(|r| r.name.starts_with(w)));
+    if !web {
+        let bundled = bundled(files.iter().map(|f| f.relative.as_str()));
+        for program in programs {
+            let path = program.path.to_ascii_lowercase();
+            let own = path.ends_with(".exe")
+                && !is_helper(file_name(&path))
+                && !bundled.iter().any(|b| path.starts_with(&b.folder));
+            for name in program.built_with.iter().filter(|_| own) {
+                let why = format!("{} has its marks inside.", program.path);
+                if !found.iter().any(|r| r.name == *name) {
+                    found.push(Runtime {
+                        name: name.clone(),
+                        why,
+                    });
+                }
+            }
+        }
+    }
     if found.is_empty() && !programs.is_empty() {
         found.push(Runtime {
             name: "Native program (C, C++, Rust or similar)".to_owned(),
@@ -444,9 +489,70 @@ fn runtimes(files: &[Entry], programs: &[Program]) -> Vec<Runtime> {
     found
 }
 
+/// A whole browser or Java that an app ships in a folder of its own.
+pub(crate) struct Bundled {
+    /// In lower case, with `/` at the end.
+    pub folder: String,
+    pub name: &'static str,
+    pub license: &'static str,
+}
+
+pub(crate) fn bundled<'a>(paths: impl Iterator<Item = &'a str> + Clone) -> Vec<Bundled> {
+    const BROWSERS: [&str; 6] = [
+        "chrome.exe",
+        "msedge.exe",
+        "brave.exe",
+        "vivaldi.exe",
+        "opera.exe",
+        "chrome_proxy.exe",
+    ];
+    let mut found: Vec<Bundled> = Vec::new();
+    // A browser is not a guest in its own folder.
+    let is_browser = paths
+        .clone()
+        .any(|p| BROWSERS.contains(&p.to_ascii_lowercase().as_str()));
+    for path in paths {
+        let path = path.to_ascii_lowercase();
+        let (folder, name, license) = match file_name(&path) {
+            "chrome.dll" | "msedge.dll" if !is_browser => (
+                path.split_once('/').map(|p| p.0),
+                "Chromium (a whole browser)",
+                "BSD-3-Clause and others",
+            ),
+            "jvm.dll" => (
+                path.split_once("/bin/").map(|p| p.0),
+                "Java runtime",
+                "GPL-2.0 with the Classpath exception",
+            ),
+            "git.exe" => (
+                path.find("/mingw64/bin/").map(|at| &path[..at]),
+                "Git for Windows",
+                "GPL-2.0",
+            ),
+            _ if path.contains(".install4j/") => (
+                Some(".install4j"),
+                "install4j (its installer)",
+                "closed source",
+            ),
+            _ => continue,
+        };
+        let Some(folder) = folder.map(|f| format!("{f}/")) else {
+            continue;
+        };
+        if !found.iter().any(|b| b.folder == folder) {
+            found.push(Bundled {
+                folder,
+                name,
+                license,
+            });
+        }
+    }
+    found
+}
+
 /// Libraries that many apps ship, so they don't hold this app's own ideas.
 pub(crate) fn is_common_library(name: &str) -> bool {
-    const STARTS: [&str; 30] = [
+    const STARTS: [&str; 41] = [
         "api-ms-win",
         "vcruntime",
         "msvcp",
@@ -477,6 +583,17 @@ pub(crate) fn is_common_library(name: &str) -> bool {
         "hostpolicy",
         "webview2",
         "python3",
+        "xul",
+        "mozglue",
+        "nss3",
+        "lgpllibs",
+        "softokn3",
+        "freebl3",
+        "mozavcodec",
+        "mozavutil",
+        "gkcodecs",
+        "avcodec",
+        "avformat",
     ];
     STARTS.iter().any(|s| name.starts_with(s))
 }
@@ -514,6 +631,17 @@ fn logic(folder: &str, files: &[Entry], programs: &[Program], runtimes: &[Runtim
         .iter()
         .map(|f| f.relative.to_ascii_lowercase())
         .collect();
+    let bundled = bundled(files.iter().map(|f| f.relative.as_str()));
+    let is_guest = |path: &str| bundled.iter().any(|b| path.starts_with(&b.folder));
+    if runtimes.iter().any(|r| r.name == "Java") {
+        let jars = files
+            .iter()
+            .filter(|f| extension(f) == "jar" && !is_guest(&f.relative.to_ascii_lowercase()));
+        if let Some(jar) = jars.max_by_key(|f| f.size) {
+            let reason = "It is the largest archive of Java code that the app brings itself.";
+            add(&jar.relative, 100, reason.to_owned());
+        }
+    }
     let electron = runtimes.iter().any(|r| r.name.starts_with("Electron"));
 
     for file in files {
@@ -524,6 +652,9 @@ fn logic(folder: &str, files: &[Entry], programs: &[Program], runtimes: &[Runtim
             }
             _ if path.ends_with("resources/app/package.json") => {
                 "This lists the parts of the app and names the script that starts it."
+            }
+            "omni.ja" if path != "omni.ja" && known.contains("xul.dll") => {
+                "Apps on Firefox's engine keep their own JavaScript code in this file."
             }
             "assembly-csharp.dll" => "Unity games keep their own C# code in this file.",
             "gameassembly.dll" => "Unity puts the game's own code here after turning it into C++.",
@@ -539,7 +670,7 @@ fn logic(folder: &str, files: &[Entry], programs: &[Program], runtimes: &[Runtim
     for program in programs {
         let path = program.path.to_ascii_lowercase();
         let name = file_name(&path);
-        if is_common_library(name) || is_helper(name) {
+        if is_common_library(name) || is_helper(name) || is_guest(&path) {
             continue;
         }
         let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
@@ -674,6 +805,29 @@ mod tests {
         assert_eq!(report.logic.len(), 1);
         assert_eq!(report.logic[0].path, "mytool.exe");
         assert!(report.logic[0].reasons.len() >= 2);
+    }
+
+    #[test]
+    fn guests_are_not_the_app() {
+        let paths = [
+            "Tool.exe",
+            "tool.jar",
+            "jre/bin/server/jvm.dll",
+            "browser/146.0/chrome.dll",
+        ];
+        let found = bundled(paths.into_iter());
+        let folders: Vec<_> = found.iter().map(|b| b.folder.as_str()).collect();
+        assert_eq!(folders, ["jre/", "browser/"]);
+        assert!(bundled(["chrome.exe", "146.0/chrome.dll"].into_iter()).is_empty());
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Tool");
+        for path in paths {
+            write(&app, path, &pe());
+        }
+        let report = scan(&app, &Limits::default());
+        assert_eq!(report.logic[0].path, "tool.jar");
+        assert!(report.runtimes.iter().any(|r| r.name == "Java"));
     }
 
     #[test]

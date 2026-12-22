@@ -19,6 +19,7 @@ version; a changed or removed field gets a new version number.
 | `apk` | object or null | Android app details |
 | `tools` | list | Answers from outside tools, see below. Empty when none were asked |
 | `score` | object | Risk score with reasons |
+| `signature` | object or null | Who signed the file and whether Windows accepts it, see below. Null when signing doesn't apply or wasn't checked |
 | `notes` | list of text | Useful facts that say nothing about risk |
 | `elapsed_ms` | number | How long the analysis took, in milliseconds |
 
@@ -46,6 +47,19 @@ version; a changed or removed field gets a new version number.
 | `is_electron` | true/false | Built with Electron |
 | `is_pyinstaller` | true/false | A Python program packed with PyInstaller |
 | `installer` | text or null | `NSIS`, `Inno Setup` or `MSI` |
+| `built_with` | list of text | Languages and frameworks whose marks are inside, such as `Go`, `Rust`, `Tauri` or `Qt` |
+
+## `signature`
+
+Windows answers this itself, from the file and from its own catalogs. Basira
+asks it to stay offline, so a certificate that was withdrawn very recently can
+still look valid.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `trust` | text | `valid`, `changed` (the file was changed after signing), `withdrawn`, `untrusted` (Windows doesn't know who vouches for it) or `missing` |
+| `signer` | text or null | The name in the certificate |
+| `from_catalog` | true/false | True when the signature is in a Windows catalog and not in the file |
 
 ## `hashes`
 
@@ -70,12 +84,13 @@ version; a changed or removed field gets a new version number.
 | `imports.total` | number | Exact number of imported functions |
 | `imports.groups` | object | Functions by purpose: `network`, `file`, `registry`, `process_injection`, `crypto`, `anti_debug`, `other`. At most 1,000 names per group |
 | `exports.total` | number | Exact number of exported functions |
+| `interface` | text or null | `window` or `terminal`: how a Windows program starts |
 | `exports.names` | list of text | At most 1,000 names |
 | `resources.total` | number | Number of built-in resources (Windows files) |
 | `resources.by_type` | object | Count per type, such as `icon` or `manifest` |
 | `version_info` | object | Product name, company and similar text the file gives about itself. Not proof of who made it |
 | `overlay` | object or null | Extra data after the program: `offset`, `size`, `entropy`. A signature is not counted |
-| `authenticode` | true/false/null | Whether a Windows signature is inside the file. **Basira does not check that it is valid.** Windows's own files are often signed in a separate catalog and show `false` |
+| `authenticode` | true/false/null | Whether a Windows signature is inside the file. `signature` says whether it is valid. Windows's own files are often signed in a separate catalog and show `false` |
 | `is_dotnet` | true/false | A .NET program |
 | `warnings` | list of text | Parts that could not be read |
 
@@ -139,13 +154,13 @@ loads every rule file in the folder by itself.
 ## `tools`
 
 One entry for each outside tool that suits the file. A tool that doesn't read
-this kind of file is left out. Slow tools only appear in deep mode. Tool answers
-don't change the risk score.
+this kind of file is left out. Slow tools only appear in deep mode. Only capa's
+answer can change the risk score, by at most 25 points.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `tool` | text | `die`, `capa`, `rea`, and in deep mode `rea_analyze`, `floss`, `kuna` |
-| `status` | text | `ok`, `not_installed`, `timeout` or `failed` |
+| `tool` | text | `die`, `capa`, `rea`, `7zip` (setup files only), and in deep mode `rea_analyze`, `rea_managed` (.NET only), `floss`, `kuna` |
+| `status` | text | `ok`, `not_installed`, `timeout`, `failed` or `skipped` (capa in a normal scan of a file over 10 MB) |
 | `program` | text or null | The program that ran |
 | `version` | text or null | Its version, when known |
 | `message` | text | One plain sentence: a short summary, or what went wrong |
@@ -158,6 +173,8 @@ What `data` holds:
 - `die`: `items`, each with `kind`, `name`, `version`, `info`, `text`, `file_type` and `guess` (true when Detect It Easy itself marks it as a guess).
 - `capa`: `engine` (`capa` or `capa-rs`), `library_signatures` (false when it ran without them) and `capabilities` with `name`, `namespace`, `attack`, `mbc` and `places`. capa-rs doesn't link techniques to single capabilities, so its `attack` and `mbc` lists sit next to `capabilities`.
 - `rea`, `rea_analyze`: REA's own JSON, unchanged. When REA refuses a file, its explanation is kept here too.
+- `7zip`: `total` and `files`, the names inside a setup file made with NSIS or MSI. Nothing is unpacked.
+- `rea_managed`: `framework`, `references`, `resources`, `screens` and `types` of a .NET program.
 - `floss`: `stack_strings`, `tight_strings` and `decoded_strings`, as FLOSS wrote them.
 - `kuna`: `mode`, `file_size`, `functions` (`name`, `address`, `size`) and `entry_point` with the decompiled `code`.
 
@@ -172,17 +189,28 @@ What `data` holds:
 The score says how much a file deserves a closer look. It is not a verdict: a
 low score does not prove a file is safe, and a high one does not prove it is bad.
 
+Three rules keep ordinary programs low:
+
+- When Windows confirms the signature, reasons about what a program *can* do
+  count for a third. YARA matches and tricks such as a false file type still
+  count in full.
+- Dangerous commands in the text add at most 45 points without another sign,
+  because security tools contain the same words.
+- A search pattern that looks for a dangerous command is not counted.
+
 | Reason `id` | Points |
 |---|---|
 | `eicar` | 100 |
 | `yara_match` | 5 when the rules only describe the file. Otherwise up to 50, based on what the rule says about itself, plus 5 for each further serious match, up to 15 |
-| `deletes_backups`, `disguised_type` | 35 |
-| `weakens_security` | 30 |
-| `code_injection`, `double_extension`, `encoded_powershell` | 25 |
+| `capa_abilities` | Up to 25, for dangerous groups that capa found |
+| `deletes_backups`, `disguised_type`, `withdrawn_signature` | 35 |
+| `changed_after_signing`, `weakens_security` | 30 |
+| `code_injection` | 25, or 10 for Electron and Chromium |
+| `double_extension`, `encoded_powershell` | 25 |
 | `packed_code` | 20 |
 | `download_command`, `sms_access` | 15 |
 | `autostart_command`, `bare_ip_link`, `few_imports`, `installs_apps`, `packer_name`, `writable_code` | 10 |
-| `draws_over_apps`, `keyboard_watching` | 8 |
+| `draws_over_apps`, `keyboard_watching`, `untrusted_signature` | 8 |
 | `anti_debug`, `contacts_access`, `watches_user` | 5 |
 | `no_signature` | 3 |
 
@@ -198,24 +226,27 @@ Basira Studio makes this for a folder. `schema_version` is `basira.folder/1`. Pa
 | `kinds` | Files by kind, each with `name`, `files` and `bytes`, largest first |
 | `programs` | Every program that was studied, highest score first |
 | `logic` | Up to 3 files that probably hold the app's own logic, each with `points` and `reasons` |
-| `tools` | REA's answer about the whole app, only in deep mode. Same layout as in a file report |
+| `tools` | REA's answers about the whole app and its main .NET program, only in deep mode. Same layout as in a file report |
 | `notes` | Sentences about what was skipped, such as links, online-only files or limits |
 | `elapsed_ms` | How long it took |
 
-Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `level`, `reason` (the sentence behind most of the score), `packed`, `signed` (`null` when signing doesn't apply), `company`, `product`, `version`, `is_dotnet` and `is_pyinstaller`.
+Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `level`, `reason` (the sentence behind most of the score), `packed`, `signed` (`null` when signing doesn't apply), `company`, `product`, `version`, `is_dotnet`, `is_pyinstaller`, `about` (what its maker wrote about it), `built_with`, `interface` and `trusted` (whether Windows accepts its signature).
 
 # App Blueprint
 
-`blueprint.json`, with `schema_version` `basira.blueprint/1`. `blueprint.md` says the same in words and ends with a prompt for an AI.
+`blueprint.json`, with `schema_version` `basira.blueprint/2`. `blueprint.md` says the same in words and ends with a prompt for an AI.
 
 | Field | Meaning |
 |---|---|
 | `basira_version` | The Basira version that made it |
-| `facts` | `name`, `description`, `size`, `files`, `signing`, `score`, `level`, `reasons` and `sha256` |
+| `facts` | `name`, `description`, `size`, `files`, `signing`, `score`, `level`, `reasons`, `sha256`, `interface` and `names` (left out of the prompt) |
+| `about` | Where the app says in its own words what it is |
+| `topics` | Words it uses far more often than ordinary programs do, each with `word` and `count` |
+| `texts` | Some of its own texts, chosen because they hold those words |
 | `stack` | What the app is built on, each with `name` and `why` |
 | `libraries` | Each with `name`, `version`, `license`, `kind` and `place`. Kind "Part of Windows" marks Windows's own DLLs |
 | `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints` and `formats`. Each entry has `name`, `place` and `certainty` |
-| `features` | Each with `id`, `name`, `about`, `build` (open tools to make your own), `certainty` and `evidence` (`kind`, `what`, `place`, `strong`) |
+| `features` | Each with `id`, `name`, `about`, `build` (open tools to make your own), `check` (how to see that yours works), `certainty` and `evidence` (`kind`, `what`, `place`, `strong`) |
 | `unknowns` | Sentences about what Basira could not see, such as packed parts or missing tools |
 
 `certainty` is `seen` (a direct clue) or `guessed` (only some text points to it).

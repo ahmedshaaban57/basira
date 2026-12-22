@@ -41,6 +41,9 @@ enum Command {
     /// Describe how an app is built: a file, or the folder of an installed app
     Blueprint {
         path: PathBuf,
+        /// What the app is for, in your own words. It goes into the prompt for an AI
+        #[arg(long, value_name = "TEXT", default_value = "")]
+        about: String,
         /// Save the report and the blueprint in this folder instead of printing
         #[arg(long, value_name = "DIR")]
         out: Option<PathBuf>,
@@ -134,6 +137,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         }
         Command::Blueprint {
             path,
+            about,
             out,
             deep,
             fast,
@@ -148,7 +152,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 config,
                 ..Request::default()
             };
-            study::blueprint(&path, &request.prepare()?, out)?;
+            study::blueprint(&path, &request.prepare()?, &about, out)?;
         }
         Command::Compare { a, b, out, fast } => {
             let request = Request {

@@ -8,6 +8,7 @@ pub mod identify;
 pub mod report;
 pub mod scan;
 pub mod score;
+pub mod signature;
 pub mod strings;
 pub mod structure;
 pub mod study;
@@ -125,7 +126,11 @@ pub fn analyze_file_as(path: &Path, name: &str, options: &Options) -> Result<Rep
         None
     };
 
-    let mut report = analyze(name, &data, size, whole_file_digests, options);
+    let programs = data.starts_with(b"MZ") || data.starts_with(b"\xd0\xcf\x11\xe0");
+    let (signature, mut report) = rayon::join(
+        || programs.then(|| signature::check(path)).flatten(),
+        || analyze(name, &data, size, whole_file_digests, options),
+    );
     report.file.path = Some(path.to_string_lossy().into_owned());
     if !report.identity.is_electron
         && report.identity.format.is_pe()
@@ -134,7 +139,13 @@ pub fn analyze_file_as(path: &Path, name: &str, options: &Options) -> Result<Rep
             .is_some_and(|dir| dir.join("resources").join("app.asar").is_file())
     {
         report.identity.is_electron = true;
+        report.identity.built_with.clear();
     }
+    // Only programs and installers have such signatures.
+    report.signature = signature.filter(|_| {
+        report.identity.format.is_pe() || report.identity.format == report::Format::Msi
+    });
+    judge(&mut report, &data);
     report.elapsed_ms = started.elapsed().as_millis() as u64;
     Ok(report)
 }
@@ -145,6 +156,7 @@ pub fn analyze_bytes(name: &str, data: &[u8], options: &Options) -> Report {
     let loaded = &data[..data.len().min(options.max_bytes as usize)];
     let digests = (loaded.len() < data.len()).then(|| hashes::digest_bytes(data));
     let mut report = analyze(name, loaded, data.len() as u64, digests, options);
+    judge(&mut report, loaded);
     report.elapsed_ms = started.elapsed().as_millis() as u64;
     report
 }
@@ -178,7 +190,7 @@ fn analyze(
     let identity = identify::identify(name, data, structure.as_ref());
     let apk = (identity.format == report::Format::Apk).then(|| apk::peek(data));
 
-    let mut report = Report {
+    Report {
         schema_version: SCHEMA_VERSION.to_owned(),
         basira_version: version().to_owned(),
         file: report::FileInfo {
@@ -192,6 +204,7 @@ fn analyze(
         identity,
         hashes,
         structure,
+        signature: None,
         strings: found_strings,
         yara,
         apk,
@@ -199,10 +212,12 @@ fn analyze(
         score: report::Score::default(),
         notes: Vec::new(),
         elapsed_ms: 0,
-    };
-    report.score = score::score(&report, data);
-    report.notes = score::notes(&report);
-    report
+    }
+}
+
+fn judge(report: &mut Report, data: &[u8]) {
+    report.score = score::score(report, data);
+    report.notes = score::notes(report);
 }
 
 #[cfg(test)]

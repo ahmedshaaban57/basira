@@ -279,9 +279,14 @@ async fn compare_with_rea(studio: State<'_, Studio>, a: String, b: String) -> Re
 
 /// `into` is the folder that the user picked.
 #[tauri::command]
-async fn save_report(studio: State<'_, Studio>, id: String, into: PathBuf) -> Result<PathBuf> {
+async fn save_report(
+    studio: State<'_, Studio>,
+    id: String,
+    purpose: String,
+    into: PathBuf,
+) -> Result<PathBuf> {
     let store = studio.store.clone();
-    background(move || studies::save_report(&store, &id, &into)).await
+    background(move || studies::save_report(&store, &id, &purpose, &into)).await
 }
 
 #[tauri::command]
@@ -310,12 +315,12 @@ struct Texts {
 }
 
 #[tauri::command]
-async fn get_texts(studio: State<'_, Studio>, id: String) -> Result<Texts> {
+async fn get_texts(studio: State<'_, Studio>, id: String, purpose: String) -> Result<Texts> {
     let store = studio.store.clone();
     background(move || {
         let study = studies::get(&store, &id)?;
         Ok(Texts {
-            prompt: basira_core::study::markdown::prompt(&study),
+            prompt: basira_core::study::markdown::prompt(&study, &purpose),
             helper: helper::message(&study),
         })
     })

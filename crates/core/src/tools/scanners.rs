@@ -95,6 +95,61 @@ fn installed(
     }
 }
 
+// 7-Zip
+
+/// Most names to keep from one setup file.
+const MAX_NAMES: usize = 5000;
+
+fn find_seven_zip(config: &Config) -> Result<PathBuf, ToolReport> {
+    find("7zip", None, &["7z.exe", "7z.cmd"], config).or_else(|missing| {
+        // 7-Zip doesn't add itself to PATH.
+        let folder = config.search.programs.as_ref();
+        let usual = folder.map(|p| p.join(r"7-Zip\7z.exe"));
+        usual.filter(|p| p.is_file()).ok_or(missing)
+    })
+}
+
+/// Lists the files inside a setup file. Nothing is unpacked or run.
+pub fn seven_zip(path: &Path, config: &Config) -> ToolReport {
+    const TOOL: &str = "7zip";
+    let program = match find_seven_zip(config) {
+        Ok(program) => program,
+        Err(report) => return report,
+    };
+    let version = file_version(&program);
+    let request = Run::new(program, config.timeout(false))
+        .arg("l")
+        .arg("-slt")
+        .arg("-sccUTF-8")
+        .arg(path);
+    let output = match execute(TOOL, &request) {
+        Ok(output) => output,
+        Err(report) => return ToolReport { version, ..report },
+    };
+    let answer = packed_files(&output.text())
+        .ok_or_else(|| "7-Zip could not list what is inside.".to_owned());
+    finish(TOOL, &request, version, output, answer)
+}
+
+fn packed_files(text: &str) -> Option<(String, Value)> {
+    let (head, list) = text.split_once("\n----------")?;
+    // For an unknown kind of setup file it only lists the program's own parts.
+    if head.lines().any(|l| l.trim() == "Type = PE") {
+        return None;
+    }
+    let names: Vec<String> = list
+        .lines()
+        .filter_map(|l| l.trim_end().strip_prefix("Path = "))
+        .map(|p| p.replace('\\', "/"))
+        .collect();
+    let message = format!(
+        "{} inside. Nothing was unpacked.",
+        plural(names.len(), "file")
+    );
+    let kept = &names[..names.len().min(MAX_NAMES)];
+    (!names.is_empty()).then(|| (message, json!({ "total": names.len(), "files": kept })))
+}
+
 // capa
 
 fn find_capa(config: &Config) -> Result<PathBuf, ToolReport> {

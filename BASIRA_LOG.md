@@ -170,18 +170,23 @@
 
 **Tests:** 135 passed, 0 failed.
 
-## Phase 7: the link with the other app (2026-12-22)
+## Phase 7: a link with another program (2026-12-22)
 
-**Copy:** the other app's branch `other-app-claude-rust` (da1eb7a) was cloned from GitHub into `other-app/`, about 1.5 MB. That folder is ignored by Basira's git. The work is on the local branch `basira-link` and was not pushed. the other app's Python environment was copied from `other-app` (read only), so nothing was downloaded and the other app's own folder can move.
+Tried in a separate copy, which is not part of this repository. **Built in Basira:** `tlsh_distance` in the Python package.
 
-**Built in the other app:** `other-app/scanner/basira_link.py` and the switch `use_basira`, off by default. `docs/BASIRA.md` in the other app explains it. **Built in Basira:** `tlsh_distance` in the Python package.
+## Fixing the weak spots (2026-12-23)
 
-**Choices**
-- Findings from Basira have 0 points and are left out of `strength.level`, which decides freezing and quarantine. At most they turn "clean" into "suspicious".
-- A signed program that looks like a flagged one only gets a note. Among 628 harmless programs, 160 had a look-alike in another app, but only 9 of those had no signature.
-- Files flagged only for looking alike are not stored, so the mark can't spread.
-- Basira's own rule folders are not used unless `basira.rules` names them, because rules are compiled again for every file.
+Ahmed said yes to all fixes from the audit. **What changed, the numbers and the limits:** `docs/FIXES-2026-12-23.md`.
 
-**Measured:** 430 real files gave the same verdicts, points and proof with the switch off and on, at about 20 ms more for each file.
+**Tests:** 154 passed, 0 failed (core 93, cli 6, studio Rust 31, studio screens 15, Node 4, Python 5). The first full run failed: two of the app's tests still used the old way to save a report. They were corrected, and now also check that the user's own sentence reaches the blueprint.
 
-**Tests:** the other app 787 passed, 0 failed, 19 skipped (759 passed before the change; the 28 new ones are for the link), the same with its Rust and its Python engine. Basira 137 passed, 0 failed.
+**Mistake:** a formatting check with `npx` downloaded two small programs (oxlint and prettier, 28 MB on disk) without asking first. They are only in npm's cache and Basira doesn't use them. Use `npx.cmd --no` or `npm_config_offline=true` from now on.
+
+**Choices made**
+- A normal scan leaves capa out above 10 MB. A deep scan asks it.
+- Signatures are checked without internet, so a certificate withdrawn recently may still look valid.
+- Of several versions of an Electron app in one folder, only the newest is described.
+- The name of the app is left out of the prompt, so an AI has to work from what the app does.
+- 7-Zip only lists names. Unpacking would write a stranger's files to the disk.
+
+**Not done:** capa-x (about 20 MB) could make deep scans faster, but it is a download and its speed on Windows is unconfirmed.

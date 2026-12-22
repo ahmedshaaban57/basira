@@ -6,6 +6,7 @@ mod evidence;
 pub mod features;
 pub mod markdown;
 mod sources;
+mod texts;
 
 use crate::config::Config;
 use crate::folder::{self, FolderReport, Runtime, is_common_library};
@@ -17,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-pub const SCHEMA_VERSION: &str = "basira.blueprint/1";
+pub const SCHEMA_VERSION: &str = "basira.blueprint/2";
 /// Most clues to keep for one feature.
 const MAX_EVIDENCE: usize = 8;
 const MAX_HITS: usize = 200;
@@ -40,6 +41,15 @@ pub struct Study {
     pub libraries: Vec<Library>,
     pub parts: Parts,
     pub features: Vec<Feature>,
+    /// Where the app says in its own words what it is.
+    #[serde(default)]
+    pub about: Vec<Part>,
+    /// Words that it uses far more often than ordinary programs do.
+    #[serde(default)]
+    pub topics: Vec<Topic>,
+    /// Some of its own texts, chosen because they hold those words.
+    #[serde(default)]
+    pub texts: Vec<Part>,
     /// Sentences about what Basira could not see.
     pub unknowns: Vec<String>,
 }
@@ -58,6 +68,19 @@ pub struct Facts {
     pub reasons: Vec<String>,
     /// Only for single files.
     pub sha256: Option<String>,
+    /// `window` or `terminal`, for the main program.
+    #[serde(default)]
+    pub interface: Option<String>,
+    /// Names the app goes by, so that they can be left out of a prompt.
+    #[serde(default)]
+    pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Topic {
+    pub word: String,
+    /// In how many different texts it appears.
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,13 +143,16 @@ pub struct Feature {
     pub about: String,
     /// Open tools to make your own.
     pub build: String,
+    /// How to see that your own version works.
+    #[serde(default)]
+    pub check: String,
     pub certainty: Certainty,
     pub evidence: Vec<Evidence>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
-    /// `library`, `import`, `code`, `dotnet`, `capa`, `permission`, `file`,
+    /// `library`, `import`, `symbol`, `code`, `dotnet`, `capa`, `permission`, `file`,
     /// `resource` or `text`.
     pub kind: String,
     pub what: String,
@@ -188,9 +214,36 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
     for name in &names {
         finder.file_name(name, &mut found);
     }
+    let guests = folder::bundled(names.iter().map(String::as_str));
     match subject {
         Subject::File(report, _) => from_report(report, definitions, &mut found),
-        Subject::Folder(report) => from_folder(report, &mut found),
+        Subject::Folder(report) => from_folder(report, &guests, &mut found),
+    }
+    let tools = match subject {
+        Subject::File(report, _) => &report.tools,
+        Subject::Folder(report) => &report.tools,
+    };
+    from_rea(tools, &mut found);
+    let packed = packed_names(tools);
+    for name in &packed {
+        finder.file_name(&format!("(packed inside)/{name}"), &mut found);
+        let file = name.rsplit('/').next().unwrap_or(name);
+        // The setup program's own helpers.
+        if name.starts_with('$') && !name.starts_with("$INSTDIR") {
+            continue;
+        }
+        if file.to_ascii_lowercase().ends_with(".dll") && !is_windows_library(file) {
+            found.library(Library {
+                name: file.to_owned(),
+                version: None,
+                license: known_license(file).map(|l| format!("usually {l}")),
+                kind: "Program library".into(),
+                place: format!("(packed inside)/{name}"),
+            });
+        }
+    }
+    for text in descriptions(subject) {
+        evidence::add(&mut found.about, text);
     }
     let mut libraries: Vec<Library> = std::mem::take(&mut found.libraries).into_values().collect();
     // A wish such as ^1.2 adds nothing beside the version that is really there.
@@ -204,6 +257,14 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
         .map(|l| l.name.to_lowercase())
         .collect();
     libraries.retain(|l| exact(l) || !known.contains(&l.name.to_lowercase()));
+    let mut libraries = merge_versions(libraries);
+    for library in libraries.iter_mut().filter(|l| l.license.is_none()) {
+        let notice = found.notices.get(&library.name.to_lowercase());
+        let usual = || evidence::usual_license(&library.kind, &library.name);
+        library.license = notice
+            .cloned()
+            .or_else(|| Some(format!("usually {}", usual()?)));
+    }
     libraries.sort_by_key(|l| (l.kind == "Part of Windows", l.name.to_lowercase()));
     sort_parts(&mut found.parts);
     Ok(Study {
@@ -214,8 +275,134 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
         features: collect(definitions, found.evidence, &libraries),
         libraries,
         parts: found.parts,
-        unknowns: unknowns(subject, deep, notes),
+        about: found.about,
+        topics: found.texts.topics(),
+        texts: found.texts.choose(),
+        unknowns: unknowns(subject, deep, notes, &guests),
     })
+}
+
+/// One line for each library, even when an app holds several versions of it.
+fn merge_versions(list: Vec<Library>) -> Vec<Library> {
+    let mut merged: std::collections::BTreeMap<(String, String), Library> = Default::default();
+    for library in list {
+        let key = (library.name.to_lowercase(), library.kind.clone());
+        let Some(known) = merged.get_mut(&key) else {
+            merged.insert(key, library);
+            continue;
+        };
+        known.license = known.license.take().or(library.license);
+        if let Some(new) = library.version {
+            match &mut known.version {
+                Some(old) if !old.split(", ").any(|v| v == new) => {
+                    old.push_str(", ");
+                    old.push_str(&new);
+                }
+                Some(_) => {}
+                empty => *empty = Some(new),
+            }
+        }
+    }
+    merged.into_values().collect()
+}
+
+/// What the makers wrote in the main program's own details.
+fn descriptions(subject: Subject) -> Vec<Part> {
+    let found = match subject {
+        Subject::File(report, _) => report
+            .structure
+            .iter()
+            .flat_map(|s| ["FileDescription", "Comments"].map(|k| s.version_info.get(k)))
+            .flatten()
+            .map(|text| (text.clone(), report.file.name.clone()))
+            .collect(),
+        Subject::Folder(report) => main_program(report)
+            .and_then(|p| Some((p.about.clone()?, p.path.clone())))
+            .into_iter()
+            .collect::<Vec<_>>(),
+    };
+    found
+        .into_iter()
+        .filter(|(text, _)| !text.trim().is_empty())
+        .map(|(text, place)| Part::seen(&text, &place))
+        .collect()
+}
+
+/// The program that people start.
+fn main_program(report: &FolderReport) -> Option<&folder::Program> {
+    let logic = report.logic.iter();
+    let own = |end: &str| {
+        logic.clone().find_map(|l| {
+            let fits = l.path.to_ascii_lowercase().ends_with(end);
+            report.programs.iter().find(|p| fits && p.path == l.path)
+        })
+    };
+    let named = || {
+        // Such as Zotero\zotero.exe, when the code itself is in another file.
+        let wanted = format!("{}.exe", report.name.to_lowercase());
+        let mut programs = report.programs.iter();
+        programs.find(|p| p.path.to_lowercase() == wanted)
+    };
+    let top = || {
+        let programs = report.programs.iter();
+        programs
+            .filter(|p| !p.path.contains('/') && p.path.to_ascii_lowercase().ends_with(".exe"))
+            .max_by_key(|p| p.size)
+    };
+    named()
+        .or_else(|| own(".exe"))
+        .or_else(top)
+        .or_else(|| own(".dll"))
+}
+
+/// REA's answers about .NET programs, from a deep scan.
+/// The files inside a setup file, when 7-Zip could list them.
+fn packed_names(tools: &[ToolReport]) -> Vec<String> {
+    let answer = tools.iter().find(|t| t.tool == "7zip");
+    let files = answer.and_then(|t| t.data.as_ref()?["files"].as_array());
+    let names = files.into_iter().flatten();
+    names
+        .filter_map(|n| n.as_str().map(str::to_owned))
+        .collect()
+}
+
+fn from_rea(tools: &[ToolReport], found: &mut Found) {
+    let data = tools
+        .iter()
+        .filter(|t| t.tool == "rea_managed")
+        .filter_map(|t| t.data.as_ref());
+    for data in data {
+        for r in data["references"].as_array().into_iter().flatten() {
+            let Some(name) = r["name"].as_str() else {
+                continue;
+            };
+            // These belong to .NET itself.
+            let own = [
+                "System",
+                "Microsoft.CSharp",
+                "Microsoft.Win32",
+                "WindowsBase",
+                "Presentation",
+            ];
+            if own.iter().any(|o| name.starts_with(o)) || matches!(name, "mscorlib" | "netstandard")
+            {
+                continue;
+            }
+            found.library(Library {
+                name: name.to_owned(),
+                version: r["version"].as_str().map(str::to_owned),
+                license: None,
+                kind: ".NET package".into(),
+                place: "REA's list of references".into(),
+            });
+        }
+        for screen in data["screens"].as_array().into_iter().flatten() {
+            if let Some(name) = screen.as_str() {
+                let part = Part::seen(name, "REA's list of .NET types");
+                evidence::add(&mut found.parts.screens, part);
+            }
+        }
+    }
 }
 
 /// Files are read several at a time, so the order in which parts arrive changes.
@@ -285,6 +472,7 @@ fn collect(
                 name: d.name.clone(),
                 about: d.about.clone(),
                 build: d.build.clone(),
+                check: d.check.clone(),
                 certainty,
                 evidence: list,
             }
@@ -380,7 +568,16 @@ fn from_report(report: &Report, definitions: &[Definition], found: &mut Found) {
     }
 }
 
-fn from_folder(report: &FolderReport, found: &mut Found) {
+fn from_folder(report: &FolderReport, guests: &[folder::Bundled], found: &mut Found) {
+    for guest in guests {
+        found.library(Library {
+            name: guest.name.to_owned(),
+            version: None,
+            license: Some(format!("usually {}", guest.license)),
+            kind: "Whole program inside".into(),
+            place: guest.folder.clone(),
+        });
+    }
     let own: Vec<&str> = report.logic.iter().map(|l| l.path.as_str()).collect();
     for program in &report.programs {
         let lower = program.path.to_ascii_lowercase();
@@ -388,6 +585,9 @@ fn from_folder(report: &FolderReport, found: &mut Found) {
         let is_library = [".dll", ".node", ".pyd", ".so"]
             .iter()
             .any(|end| file.ends_with(end));
+        if guests.iter().any(|g| lower.starts_with(&g.folder)) {
+            continue;
+        }
         // Windows' own small helper files would fill the list.
         if !is_library || own.contains(&&*program.path) || file.starts_with("api-ms-win") {
             continue;
@@ -407,6 +607,37 @@ fn from_folder(report: &FolderReport, found: &mut Found) {
     }
 }
 
+fn signing(report: &Report) -> String {
+    if let Some(signature) = &report.signature {
+        return signature.sentence();
+    }
+    match report.structure.as_ref().and_then(|s| s.authenticode) {
+        Some(true) => "It carries a digital signature. Basira could not ask Windows whether it is valid.",
+        Some(false) => "It carries no signature inside the file. Windows' own files often have theirs in a separate list.",
+        None => "Signing doesn't apply to this kind of file.",
+    }
+    .to_owned()
+}
+
+fn product(report: &Report) -> Option<&str> {
+    let info = &report.structure.as_ref()?.version_info;
+    Some(info.get("ProductName")?.as_str())
+}
+
+/// Tidies the names an app goes by, the longest first.
+fn names<const N: usize>(list: [Option<&str>; N]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in list.into_iter().flatten().map(str::trim) {
+        // Short or ordinary names would make holes in every sentence.
+        let long = name.chars().filter(|c| c.is_alphanumeric()).count() >= 3;
+        if long && !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    names
+}
+
 fn facts(subject: Subject) -> Facts {
     match subject {
         Subject::File(report, _) => Facts {
@@ -414,15 +645,20 @@ fn facts(subject: Subject) -> Facts {
             description: report.identity.description.clone(),
             size: report.file.size,
             files: 1,
-            signing: match report.structure.as_ref().and_then(|s| s.authenticode) {
-                Some(true) => "It carries a digital signature. Basira doesn't check it.",
-                Some(false) => "It carries no signature inside the file. Windows' own files often have theirs in a separate list.",
-                None => "Signing doesn't apply to this kind of file.",
-            }
-            .to_owned(),
+            signing: signing(report),
+            interface: report.structure.as_ref().and_then(|s| s.interface.clone()),
+            names: names([
+                report.file.name.rsplit_once('.').map(|n| n.0),
+                product(report),
+            ]),
             score: report.score.value,
             level: report.score.level,
-            reasons: report.score.reasons.iter().map(|r| r.text.clone()).collect(),
+            reasons: report
+                .score
+                .reasons
+                .iter()
+                .map(|r| r.text.clone())
+                .collect(),
             sha256: Some(report.hashes.sha256.clone()),
         },
         Subject::Folder(report) => {
@@ -439,11 +675,23 @@ fn facts(subject: Subject) -> Facts {
                 files: report.files,
                 signing: match all {
                     0 => "It has no programs that could be signed.".into(),
-                    _ => format!(
-                        "{} of {all} programs carry a digital signature. Basira doesn't check them.",
-                        signed.filter(|s| *s).count()
-                    ),
+                    _ => {
+                        let valid = |p: &&folder::Program| p.trusted == Some(true);
+                        format!(
+                            "{} of {all} programs carry a digital signature, and Windows accepts the signature of {}.",
+                            signed.filter(|s| *s).count(),
+                            report.programs.iter().filter(valid).count(),
+                        )
+                    }
                 },
+                interface: main_program(report).and_then(|p| p.interface.clone()),
+                names: names([
+                    Some(&*report.name),
+                    main_program(report).and_then(|p| p.product.as_deref()),
+                    main_program(report)
+                        .and_then(|p| p.path.rsplit('/').next()?.rsplit_once('.'))
+                        .map(|n| n.0),
+                ]),
                 score: worst.map_or(0, |p| p.score),
                 level: worst.map_or(Level::Low, |p| p.level),
                 reasons: worst
@@ -482,6 +730,9 @@ fn stack(subject: Subject) -> Vec<Runtime> {
     if i.is_dotnet {
         add(".NET", "It holds .NET code.");
     }
+    for name in &i.built_with {
+        add(name, "It has its marks inside.");
+    }
     if i.is_pyinstaller {
         add("Python", "It was packed with PyInstaller.");
     }
@@ -517,7 +768,12 @@ fn stack(subject: Subject) -> Vec<Runtime> {
     list
 }
 
-fn unknowns(subject: Subject, deep: bool, notes: Vec<String>) -> Vec<String> {
+fn unknowns(
+    subject: Subject,
+    deep: bool,
+    notes: Vec<String>,
+    guests: &[folder::Bundled],
+) -> Vec<String> {
     let mut list = Vec::new();
     let mut add = |text: String| list.push(text);
     let (packed, tools): (Vec<&str>, &[ToolReport]) = match subject {
@@ -530,8 +786,12 @@ fn unknowns(subject: Subject, deep: bool, notes: Vec<String>) -> Vec<String> {
                 add("The file is very large, so only its beginning was studied.".into());
             }
             if let Some(kind) = &report.identity.installer {
+                let seen = match packed_names(&report.tools).len() {
+                    0 => String::new(),
+                    n => format!(" Only the names of {n} files inside are known."),
+                };
                 add(format!(
-                    "This is an installer ({kind}). The app inside it is packed, so this mostly describes the installer. Study the installed app's folder instead."
+                    "This is an installer ({kind}). The app inside it is packed, so this mostly describes the installer.{seen} Study the installed app's folder instead."
                 ));
             }
             if report.identity.is_pyinstaller {
@@ -552,6 +812,15 @@ fn unknowns(subject: Subject, deep: bool, notes: Vec<String>) -> Vec<String> {
         }
     };
     notes.into_iter().for_each(&mut add);
+    if matches!(subject, Subject::Folder(_)) {
+        for guest in guests {
+            add(format!(
+                "The folder {} holds a whole program by others: {}. Basira left it out of the features, because it can do much that the app may never use.",
+                guest.folder.trim_end_matches('/'),
+                guest.name
+            ));
+        }
+    }
     if !packed.is_empty() {
         let names: Vec<&str> = packed.iter().take(10).copied().collect();
         let more = match packed.len() - names.len() {
@@ -583,6 +852,19 @@ fn unknowns(subject: Subject, deep: bool, notes: Vec<String>) -> Vec<String> {
     add("Basira reads files without running them. Anything the app downloads, builds or decides while it runs is not visible.".into());
     add("Code made smaller for release loses its original names, so a feature can be there without a clue.".into());
     list
+}
+
+/// The slow look at a whole folder: REA's overview, and its answers about the
+/// app's own .NET program when there is one.
+pub fn ask_rea_about_folder(report: &FolderReport, config: &Config) -> Vec<ToolReport> {
+    let root = Path::new(&report.path);
+    let dotnet = report.logic.iter().find_map(|l| {
+        let mut programs = report.programs.iter();
+        programs.find(|p| p.is_dotnet && p.path == l.path)
+    });
+    let mut answers = vec![rea::inspect_desktop_application(root, config)];
+    answers.extend(dotnet.map(|p| rea::managed(&root.join(&p.path), config)));
+    answers
 }
 
 /// The web code that REA can follow: an Electron archive, or a folder of code.
@@ -636,9 +918,11 @@ pub fn tool_name(id: &str) -> &str {
     match id {
         "die" => "Detect It Easy",
         "floss" => "FLOSS",
+        "7zip" => "7-Zip",
         "rea" => "REA",
         "rea_analyze" => "REA's deep analysis",
         "rea_desktop" => "REA's app overview",
+        "rea_managed" => "REA's look at the .NET program",
         "kuna" => "Kuna",
         other => other,
     }

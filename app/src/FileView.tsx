@@ -14,6 +14,7 @@ import {
   size,
   stringKinds,
   tactics,
+  trust,
 } from './words'
 
 export function FileView(props: { report: Report; busy: boolean; deep: boolean } & StudyProps) {
@@ -60,12 +61,14 @@ function Overview({ report }: { report: Report }) {
           </ul>
         </section>
       )}
-      {signed !== null && signed !== undefined && (
+      {(report.signature || (signed !== null && signed !== undefined)) && (
         <section>
           <h3>Signature</h3>
           <p>
-            {signed
-              ? 'It carries a digital signature. Basira sees that it is there, but does not check that it is valid.'
+            {report.signature
+              ? `${trust[report.signature.trust]} ${report.signature.signer ? `Signed by: ${clean(report.signature.signer)}.` : ''}`
+              : signed
+              ? 'It carries a digital signature. Scan the file again to ask Windows whether it is valid.'
               : 'It carries no digital signature inside the file.'}
           </p>
         </section>
@@ -153,11 +156,14 @@ function Lookups({ sha256 }: { sha256: string }) {
 function MadeWith({ report, busy }: { report: Report; busy: boolean }) {
   const { identity, structure } = report
   const die = report.tools.find((t) => t.tool === 'die')
+  const inside = report.tools.find((t) => t.tool === '7zip')
+  const packed: string[] = inside?.data?.files ?? []
   const items: { kind: string; text: string; guess: boolean }[] = die?.data?.items ?? []
   const facts = [
     identity.is_electron && 'Electron: a website packed as a desktop app.',
     identity.is_dotnet && '.NET: usually written in C#. Such code is easy to read back.',
     identity.is_pyinstaller && 'PyInstaller: a Python program packed into one file.',
+    identity.built_with?.length && `Built with ${identity.built_with.join(', ')}. It left its marks inside.`,
     identity.installer && `An installer made with ${identity.installer}. The real program is packed inside.`,
   ].filter((f): f is string => !!f)
   const info = Object.entries(structure?.version_info ?? {})
@@ -192,6 +198,14 @@ function MadeWith({ report, busy }: { report: Report; busy: boolean }) {
           </tbody>
         </table>
       </Tool>
+      {inside && (
+        <Tool tool={inside} name="Packed inside this setup file" missing="">
+          <details>
+            <summary>Show {count(packed.length, 'file name')}</summary>
+            <List items={packed} />
+          </details>
+        </Tool>
+      )}
       {info.length > 0 && (
         <section>
           <h3>What it says about itself</h3>
@@ -541,6 +555,7 @@ function Code({ report, busy, deep }: { report: Report; busy: boolean; deep: boo
       <p className="quiet">These are the tools' own answers. They are written for experts and for AI helpers.</p>
       <RawTool id="rea" tool={rea} missing={busy ? 'Still working.' : "It doesn't read this kind of file."} />
       <RawTool id="rea_analyze" tool={tool('rea_analyze')} missing={missing} />
+      {tool('rea_managed') && <RawTool id="rea_managed" tool={tool('rea_managed')} missing={missing} />}
       <RawTool id="kuna" tool={tool('kuna')} missing={missing} />
       <RawTool id="floss" tool={tool('floss')} missing={missing} />
     </>

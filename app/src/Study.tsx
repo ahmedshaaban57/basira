@@ -197,6 +197,7 @@ function Features({ id }: { id: string }) {
               ))}
             </ul>
             <p>To build your own: {clean(f.build)}.</p>
+            {f.check && <p>How to check yours: {clean(f.check)}</p>}
             <button disabled={asking.busy} onClick={() => askRea(f.id, f.name)}>
               Ask REA where it is
             </button>
@@ -439,11 +440,12 @@ function Pairs({ title, list }: { title: string; list: LibraryPair[] }) {
 
 function ReportTab({ current }: { current: Case }) {
   const [texts, setTexts] = useState<{ prompt: string; helper: string } | null>(null)
+  const [purpose, setPurpose] = useState('')
   const [copied, setCopied] = useState('')
   const [sent, setSent] = useState('')
   const { busy, error, ask } = useAsk()
   useEffect(() => {
-    void ask(api.texts(current.id), setTexts)
+    void ask(api.texts(current.id, ''), setTexts)
     // Only once: the parent starts this tab again for a new report.
   }, [current.id])
   return (
@@ -455,19 +457,33 @@ function ReportTab({ current }: { current: Case }) {
           and the same as .json for programs. The App Blueprint describes how the app is built and what is still
           unknown.
         </p>
-        <Save label="Save report and blueprint" save={(into) => api.saveReport(current.id, into)} />
+        <Save label="Save report and blueprint" save={(into) => api.saveReport(current.id, purpose, into)} />
       </section>
       <section>
         <h3>Prompt for an AI</h3>
         <p className="quiet">
           It asks an AI helper to plan a new app of your own with open libraries, without copying this one.
         </p>
+        <label className="stack">
+          What is this app for? One sentence of your own helps the AI most.
+          <input
+            value={purpose}
+            maxLength={300}
+            placeholder="For example: it keeps my notes and links them"
+            onChange={(e) => {
+              setPurpose(e.target.value)
+              setCopied('')
+            }}
+            onBlur={() => void ask(api.texts(current.id, purpose), setTexts)}
+          />
+        </label>
         {busy && <p role="status">Reading the app. A large one can take a minute.</p>}
         <Problem text={error} />
         {texts && (
           <>
             <div className="row">
               <button
+                disabled={busy}
                 onClick={() =>
                   navigator.clipboard.writeText(texts.prompt).then(
                     () => setCopied('Copied. Paste it into your AI helper.'),

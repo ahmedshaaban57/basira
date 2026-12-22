@@ -57,6 +57,9 @@ Give it the app's folder. Without `--out` it prints the blueprint:
 .\target\release\basira.exe blueprint "C:\path\to\an app" --fast --out C:\path\to\results
 ```
 
+Add `--about "It keeps my notes"` to say what the app is for. The prompt for an AI
+at the end of `blueprint.md` gets much better with it.
+
 Compare two files or two app folders:
 
 ```powershell

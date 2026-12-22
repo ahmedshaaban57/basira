@@ -57,7 +57,7 @@ export interface LookupAnswer {
 
 export interface ToolReport {
   tool: string
-  status: 'ok' | 'not_installed' | 'timeout' | 'failed'
+  status: 'ok' | 'not_installed' | 'timeout' | 'failed' | 'skipped'
   program: string | null
   version: string | null
   message: string
@@ -131,7 +131,14 @@ export interface Report {
     is_electron: boolean
     is_pyinstaller: boolean
     installer: string | null
+    built_with?: string[]
   }
+  /** Missing in reports made before Basira asked Windows. */
+  signature?: {
+    trust: 'valid' | 'changed' | 'withdrawn' | 'untrusted' | 'missing'
+    signer: string | null
+    from_catalog: boolean
+  } | null
   hashes: { md5: string; sha1: string; sha256: string; tlsh: string | null }
   structure: Structure | null
   strings: { found: number; capped: boolean; counts: Record<string, number>; items: FoundString[] }
@@ -158,6 +165,7 @@ export interface Program {
   reason: string | null
   packed: boolean
   signed: boolean | null
+  trusted?: boolean | null
   company: string | null
   product: string | null
 }
@@ -191,11 +199,14 @@ export interface Evidence {
 }
 
 export interface Study {
+  about?: { name: string }[]
+  topics?: { word: string; count: number }[]
   features: {
     id: string
     name: string
     about: string
     build: string
+    check?: string
     certainty: Certainty
     evidence: Evidence[]
   }[]
@@ -276,9 +287,12 @@ export const api = {
   askRea: (id: string, what: string) => invoke<ToolReport>('ask_rea', { id, what }),
   compare: (a: string, b: string) => invoke<Comparison>('compare_cases', { a, b }),
   compareWithRea: (a: string, b: string) => invoke<ToolReport>('compare_with_rea', { a, b }),
-  saveReport: (id: string, into: string) => invoke<string>('save_report', { id, into }),
+  /** `purpose` is what the user wrote about the app. */
+  saveReport: (id: string, purpose: string, into: string) =>
+    invoke<string>('save_report', { id, purpose, into }),
   saveComparison: (a: string, b: string, into: string) => invoke<string>('save_comparison', { a, b, into }),
   sendToApp: (id: string) => invoke<string>('send_to_app', { id }),
-  texts: (id: string) => invoke<{ prompt: string; helper: string }>('get_texts', { id }),
+  texts: (id: string, purpose: string) =>
+    invoke<{ prompt: string; helper: string }>('get_texts', { id, purpose }),
   askHelper: (message: string) => invoke<string>('ask_helper', { message }),
 }

@@ -23,6 +23,7 @@ impl Lab {
             search: Search {
                 path: vec![dir.path().join("bin")],
                 tools_root: dir.path().join("Tools"),
+                programs: None,
                 temp: dir.path().join("Basira").join("tmp"),
             },
             ..Config::default()
@@ -116,6 +117,44 @@ fn tools_are_found_in_settings_then_path_then_the_tools_folder() {
     let named = lab.write("else/y.cmd", "");
     lab.config.tools.diec_path = Some(named.clone());
     assert_eq!(look(&lab.config).unwrap(), named);
+}
+
+#[test]
+fn capa_is_only_asked_about_large_files_in_a_deep_scan() {
+    let lab = Lab::new();
+    lab.tool("capa", CAPA, 0);
+    let sample = lab.sample();
+    let mut report = crate::analyze_bytes("sample.exe", b"MZ", &crate::Options::default());
+    report.identity.format = Format::Pe32;
+    let mut ask = |size, deep| {
+        report.file.size = size;
+        let answers = run_all(&sample, &report, &lab.config, deep, &|_| {});
+        answers
+            .into_iter()
+            .find(|t| t.tool == "capa")
+            .unwrap()
+            .status
+    };
+    assert_eq!(ask(CAPA_LIMIT, false), Status::Ok);
+    assert_eq!(ask(CAPA_LIMIT + 1, false), Status::Skipped);
+    assert_eq!(ask(CAPA_LIMIT + 1, true), Status::Ok);
+}
+
+#[test]
+fn files_inside_a_setup_file_are_listed() {
+    let lab = Lab::new();
+    let head = "Path = x.exe\r\nType = Nsis\r\n\r\n----------\r\n";
+    let list = "Path = $PLUGINSDIR\\a.dll\r\nSize = 1\r\n\r\nPath = app\\Qt6Core.dll\r\n";
+    lab.tool("7z", &format!("{head}{list}"), 0);
+    let report = scanners::seven_zip(&lab.sample(), &lab.config);
+    assert_eq!(report.status, Status::Ok, "{report:?}");
+    let data = report.data.unwrap();
+    assert_eq!(data["total"], 2);
+    assert_eq!(data["files"][1], "app/Qt6Core.dll");
+    assert!(lab.args("7z").starts_with("l -slt"));
+    lab.tool("7z", &format!("{}{list}", head.replace("Nsis", "PE")), 0);
+    let report = scanners::seven_zip(&lab.sample(), &lab.config);
+    assert_eq!(report.status, Status::Failed);
 }
 
 #[test]

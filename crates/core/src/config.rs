@@ -152,6 +152,8 @@ pub struct ToolPaths {
 pub struct Search {
     pub path: Vec<PathBuf>,
     pub tools_root: PathBuf,
+    /// Where Windows installs programs, for tools that are never in PATH.
+    pub programs: Option<PathBuf>,
     /// The private `TEMP` folder given to REA when the settings name none.
     pub temp: PathBuf,
 }
@@ -163,6 +165,7 @@ impl Default for Search {
         Self {
             path: std::env::split_paths(&path).collect(),
             tools_root: PathBuf::from(r"C:\Tools"),
+            programs: std::env::var_os("ProgramFiles").map(PathBuf::from),
             temp: base.join("Basira").join("tmp"),
         }
     }

@@ -127,7 +127,7 @@ fn parse_pe(data: &[u8]) -> Option<Structure> {
                 (i.dll, i.name.to_string())
             }
         })),
-        exports: exports(pe.exports.iter().map(|e| e.name.unwrap_or("(no name)"))),
+        exports: pe_exports(data, &pe),
         resources,
         version_info,
         overlay: overlay(data, &sections, certificate_at),
@@ -135,9 +135,31 @@ fn parse_pe(data: &[u8]) -> Option<Structure> {
         is_dotnet: directories
             .get_clr_runtime_header()
             .is_some_and(|d| d.virtual_address != 0 && d.size != 0),
+        interface: match pe.header.optional_header?.windows_fields.subsystem {
+            2 => Some("window".to_owned()),
+            3 => Some("terminal".to_owned()),
+            _ => None,
+        },
         sections,
         warnings,
     })
+}
+
+/// Many libraries offer functions by number only. Those have no name, but count.
+fn pe_exports(data: &[u8], pe: &goblin::pe::PE) -> Exports {
+    let mut out = exports(pe.exports.iter().map(|e| e.name.unwrap_or("(no name)")));
+    let count = |functions: &[u32]| functions.iter().filter(|f| **f != 0).count();
+    let all = match pelite::PeFile::from_bytes(data) {
+        Ok(Wrap::T32(f)) => pelite::pe32::Pe::exports(f)
+            .and_then(|e| e.functions().map(count))
+            .ok(),
+        Ok(Wrap::T64(f)) => pelite::pe64::Pe::exports(f)
+            .and_then(|e| e.functions().map(count))
+            .ok(),
+        Err(_) => None,
+    };
+    out.total = out.total.max(all.unwrap_or(0));
+    out
 }
 
 /// Data after the last section. A signature at the very end is not counted.
@@ -195,9 +217,11 @@ fn pe_resources(data: &[u8]) -> (Resources, BTreeMap<String, String>) {
     if let Ok(version) = resources.version_info() {
         for language in version.translation() {
             version.strings(*language, |key, value| {
-                if !value.trim().is_empty() && info.len() < 64 {
+                // Some files have other bytes after the end of the text.
+                let value = value.split('\0').next().unwrap_or_default().trim();
+                if !value.is_empty() && info.len() < 64 {
                     info.entry(key.to_owned())
-                        .or_insert_with(|| value.trim().chars().take(500).collect());
+                        .or_insert_with(|| value.chars().take(500).collect());
                 }
             });
         }

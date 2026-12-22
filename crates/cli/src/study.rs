@@ -18,8 +18,8 @@ fn scan(path: &Path, scan: &Scan) -> Result<Scanned> {
         let limits = folder::Limits::default();
         let mut report = folder::scan_folder(path, &scan.options, &limits, &|_, _| {})?;
         if scan.deep && scan.tools {
-            let answer = basira_core::tools::rea::inspect_desktop_application(path, &scan.config);
-            report.tools.push(answer);
+            let answers = study::ask_rea_about_folder(&report, &scan.config);
+            report.tools.extend(answers);
         }
         return Ok(Scanned::Folder(Box::new(report)));
     }
@@ -48,11 +48,11 @@ fn pretty(value: &impl Serialize) -> Result<String> {
 }
 
 /// Saves the report and the App Blueprint, or prints the blueprint.
-pub fn blueprint(path: &Path, settings: &Scan, out: Option<PathBuf>) -> Result<()> {
+pub fn blueprint(path: &Path, settings: &Scan, about: &str, out: Option<PathBuf>) -> Result<()> {
     let scanned = scan(path, settings)?;
     let study = study(path, &scanned, settings.deep)?;
     let Some(out) = out else {
-        print!("{}", markdown::blueprint(&study));
+        print!("{}", markdown::blueprint(&study, about));
         return Ok(());
     };
     let (json, text) = match &scanned {
@@ -62,7 +62,7 @@ pub fn blueprint(path: &Path, settings: &Scan, out: Option<PathBuf>) -> Result<(
     save(&out, "report.json", &json)?;
     save(&out, "report.md", &text)?;
     save(&out, "blueprint.json", &pretty(&study)?)?;
-    save(&out, "blueprint.md", &markdown::blueprint(&study))
+    save(&out, "blueprint.md", &markdown::blueprint(&study, about))
 }
 
 /// Saves a comparison, or prints it.

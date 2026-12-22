@@ -1,5 +1,6 @@
 use crate::report::{Format, Identity, Structure};
 use memchr::memmem;
+use std::sync::LazyLock;
 
 const SCRIPT_EXTENSIONS: &[(&str, &str)] = &[
     ("ps1", "PowerShell script"),
@@ -42,6 +43,7 @@ pub fn identify(name: &str, data: &[u8], structure: Option<&Structure>) -> Ident
         is_dotnet: structure.is_some_and(|s| s.is_dotnet),
         is_electron: false,
         is_pyinstaller: false,
+        built_with: Vec::new(),
         installer: None,
     };
     let (format, description) = detect(name, data, structure, identity.mime.as_deref());
@@ -49,8 +51,11 @@ pub fn identify(name: &str, data: &[u8], structure: Option<&Structure>) -> Ident
     identity.description = description;
 
     if format.is_program() {
-        identity.is_electron =
-            memmem::find(data, b"app.asar").is_some() && memmem::find(data, b"Electron").is_some();
+        identity.is_electron = memmem::find(data, b"app.asar").is_some()
+            && memmem::find(data, &ELECTRON_MARK).is_some();
+        if !identity.is_electron {
+            identity.built_with = built_with(data, structure);
+        }
         let appended = structure
             .and_then(|s| s.overlay.as_ref())
             .and_then(|o| data.get(o.offset as usize..))
@@ -64,6 +69,58 @@ pub fn identify(name: &str, data: &[u8], structure: Option<&Structure>) -> Ident
         identity.is_electron = memmem::find(data, b"resources/app.asar").is_some();
     }
     identity
+}
+
+/// A setting that only Electron itself reads. Like the marks below it is stored
+/// in two pieces, so that Basira doesn't find its own list and mistake itself.
+static ELECTRON_MARK: LazyLock<Vec<u8>> =
+    LazyLock::new(|| ["ELECTRON_RUN", "_AS_NODE"].concat().into_bytes());
+
+/// The name to show, then a text that compilers or frameworks always leave.
+static MARKS: LazyLock<Vec<(&str, Vec<u8>)>> = LazyLock::new(|| {
+    [
+        ("Tauri (web pages in a Rust app)", "__TAURI_", "INTERNALS__"),
+        ("Qt", ".?AVQ", "Object@@"),
+        ("Qt", "_ZTI7Q", "Object"),
+        ("wxWidgets", ".?AVwx", "Window@@"),
+        (
+            "MFC (Microsoft's classic window library)",
+            ".?AVC",
+            "WinApp@@",
+        ),
+        ("Go", "\u{ff} Go ", "buildinf:"),
+        ("Rust", "/rus", "tc/"),
+        ("Rust", "index.crates", ".io-"),
+        ("Delphi", "SOFTWARE\\Borland", "\\Delphi"),
+        ("AutoIt", "This is a third-party compiled", " AutoIt script"),
+    ]
+    .map(|(name, a, b)| {
+        // The one mark that isn't plain text starts with the byte 0xff.
+        let mut mark = Vec::new();
+        for c in a.chars() {
+            match c {
+                '\u{ff}' => mark.push(0xff),
+                c => mark.push(c as u8),
+            }
+        }
+        mark.extend(b.as_bytes());
+        (name, mark)
+    })
+    .into()
+});
+
+fn built_with(data: &[u8], structure: Option<&Structure>) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for (name, mark) in MARKS.iter() {
+        if !found.iter().any(|f| f == name) && memmem::find(data, mark).is_some() {
+            found.push((*name).to_owned());
+        }
+    }
+    let node = |s: &Structure| s.exports.names.iter().any(|n| n == "napi_create_function");
+    if structure.is_some_and(|s| !s.is_library && node(s)) {
+        found.push("Node.js or Bun (JavaScript packed in one program)".to_owned());
+    }
+    found
 }
 
 fn installer(data: &[u8], appended: &[u8]) -> Option<String> {
@@ -205,6 +262,30 @@ mod tests {
         let id = identify("a.msi", &ole, None);
         assert_eq!(id.format, Format::Msi);
         assert_eq!(id.installer.as_deref(), Some("MSI"));
+    }
+
+    #[test]
+    fn languages_and_frameworks_leave_marks() {
+        let with = |text: &[u8]| {
+            let data = crate::testfiles::Pe {
+                text,
+                ..Default::default()
+            }
+            .build();
+            let structure = crate::structure::parse(&data);
+            identify("a.exe", &data, structure.as_ref())
+        };
+        assert_eq!(with(b"\xff Go buildinf:\x08").built_with, ["Go"]);
+        assert_eq!(with(b".?AVQObject@@").built_with, ["Qt"]);
+        let tauri = with(b"__TAURI_INTERNALS__ /rustc/0123/library app.asar Electron");
+        assert_eq!(
+            tauri.built_with,
+            ["Tauri (web pages in a Rust app)", "Rust"]
+        );
+        // Only naming Electron and its archive doesn't make it an Electron app.
+        assert!(!tauri.is_electron);
+        assert!(with(b"app.asar ELECTRON_RUN_AS_NODE").is_electron);
+        assert!(with(b"plain").built_with.is_empty());
     }
 
     #[test]

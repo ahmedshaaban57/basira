@@ -1,6 +1,7 @@
 //! Turns findings into a 0 to 100 score. Every point comes with a sentence.
 
 use crate::report::{Format, Level, Reason, Report, Score, StringKind, YaraMatch};
+use crate::signature::Trust;
 use regex::Regex;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -21,7 +22,7 @@ static RISKY_COMMANDS: LazyLock<Vec<(Regex, &str, u32, &str)>> = LazyLock::new(|
             "It contains a command that deletes Windows backups, which ransomware does before locking files.",
         ),
         (
-            r"(?i)(?:powershell|pwsh).*\s-e(?:nc|ncodedcommand|c)?\s",
+            r"(?i)(?:powershell|pwsh).*\s-(?:(?:enc|ec|encodedcommand)\b|e\s+\S)",
             "encoded_powershell",
             25,
             "It contains a PowerShell command with hidden (encoded) contents, a common way to disguise what will run.",
@@ -87,7 +88,86 @@ pub fn score(report: &Report, data: &[u8]) -> Score {
     program_reasons(report, &mut add);
     text_reasons(report, &mut add);
     apk_reasons(report, &mut add);
+    signature_reasons(report, &mut add);
+    weigh(report, &mut reasons);
 
+    total(reasons)
+}
+
+/// Adds what capa recognised in the code. It answers later than Basira's own
+/// first look. Only a few points, because honest programs do these things too.
+pub fn add_capabilities(report: &mut Report) {
+    /// Part of capa's group name, the reason that already covers it, points, text.
+    const DANGEROUS: [(&str, &str, u32, &str); 6] = [
+        (
+            "impact/inhibit-system-recovery",
+            "deletes_backups",
+            20,
+            "make it impossible to restore Windows backups",
+        ),
+        (
+            "host-interaction/process/inject",
+            "code_injection",
+            12,
+            "put code into other programs",
+        ),
+        (
+            "collection/keylog",
+            "keyboard_watching",
+            10,
+            "record what is typed",
+        ),
+        (
+            "collection/browser",
+            "",
+            12,
+            "read what browsers have saved, such as passwords",
+        ),
+        (
+            "communication/c2",
+            "",
+            10,
+            "take orders from another computer",
+        ),
+        (
+            "persistence/",
+            "autostart_command",
+            5,
+            "start by itself later",
+        ),
+    ];
+    const MOST: u32 = 25;
+    let found: Vec<String> = report
+        .tools
+        .iter()
+        .filter(|t| t.tool == "capa")
+        .filter_map(|t| t.data.as_ref()?["capabilities"].as_array())
+        .flatten()
+        .filter_map(|c| c["namespace"].as_str().map(str::to_owned))
+        .collect();
+    let mut reasons = std::mem::take(&mut report.score.reasons);
+    reasons.retain(|r| r.id != "capa_abilities");
+    let (mut points, mut texts) = (0, Vec::new());
+    for (group, covered, value, text) in DANGEROUS {
+        let known = reasons.iter().any(|r| r.id == covered);
+        if !known && found.iter().any(|f| f.starts_with(group)) {
+            points += value;
+            texts.push(text);
+        }
+    }
+    if !texts.is_empty() {
+        let trusted = report.signature.as_ref().is_some_and(|s| s.is_valid());
+        let points = points.min(MOST).div_ceil(if trusted { 3 } else { 1 });
+        reasons.push(Reason {
+            id: "capa_abilities".into(),
+            points,
+            text: format!("capa found code that can {}.", texts.join(", and ")),
+        });
+    }
+    report.score = total(reasons);
+}
+
+fn total(mut reasons: Vec<Reason>) -> Score {
     reasons.sort_by_key(|r| std::cmp::Reverse(r.points));
     let value = reasons.iter().map(|r| r.points).sum::<u32>().min(100);
     Score {
@@ -99,6 +179,86 @@ pub fn score(report: &Report, data: &[u8]) -> Score {
         },
         reasons,
     }
+}
+
+/// What a program could do counts less when Windows confirms who made it, and
+/// commands in its text count less when nothing else looks wrong. Matches with
+/// rules and signs of deceit keep all their points.
+fn weigh(report: &Report, reasons: &mut Vec<Reason>) {
+    /// Most points for commands alone: enough for "medium", never for "high".
+    const COMMANDS_ALONE: u32 = 45;
+    const ABILITIES: [&str; 8] = [
+        "packed_code",
+        "packer_name",
+        "writable_code",
+        "code_injection",
+        "keyboard_watching",
+        "anti_debug",
+        "few_imports",
+        "bare_ip_link",
+    ];
+    let is_command = |r: &Reason| RISKY_COMMANDS.iter().any(|c| c.1 == r.id);
+    if report.signature.as_ref().is_some_and(|s| s.is_valid()) {
+        for r in reasons.iter_mut() {
+            if ABILITIES.contains(&r.id.as_str()) || is_command(r) {
+                r.points = r.points.div_ceil(3);
+                r.text.push_str(
+                    " It counts for less here, because Windows confirms who made this file.",
+                );
+            }
+        }
+    }
+    if report.identity.format == Format::Script {
+        return;
+    }
+    let small = ["no_signature", "anti_debug", "keyboard_watching"];
+    let other = reasons
+        .iter()
+        .any(|r| !is_command(r) && r.points > UNLABELLED && !small.contains(&r.id.as_str()));
+    if other {
+        return;
+    }
+    let mut left = COMMANDS_ALONE;
+    reasons.sort_by_key(|r| std::cmp::Reverse(r.points));
+    for r in reasons.iter_mut().filter(|r| is_command(r)) {
+        r.points = r.points.min(left);
+        left -= r.points;
+    }
+    reasons.retain(|r| r.points > 0);
+}
+
+fn signature_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
+    let carries = report.structure.as_ref().and_then(|s| s.authenticode);
+    let Some(signature) = &report.signature else {
+        // Nobody asked Windows, so only what the file itself shows is known.
+        if carries == Some(false) {
+            add(
+                "no_signature",
+                3,
+                "It carries no digital signature inside the file, so the file alone doesn't say who made it. Many small tools and Windows's own files are like this.".into(),
+            );
+        }
+        return;
+    };
+    let (id, points) = match signature.trust {
+        Trust::Valid => return,
+        Trust::Missing if carries.is_none() => return,
+        Trust::Missing => ("no_signature", 3),
+        Trust::Untrusted => ("untrusted_signature", 8),
+        Trust::Changed => ("changed_after_signing", 30),
+        Trust::Withdrawn => ("withdrawn_signature", 35),
+    };
+    add(id, points, signature.sentence());
+}
+
+/// A search pattern or a list, such as security tools have. A real command has
+/// none of these.
+fn is_pattern(text: &str) -> bool {
+    // `del *.*` is a command, not a pattern.
+    let text = text.replace("*.*", "");
+    [".*", "(?i", "(?:", "(?=", r"\s+", r"\s*", "[^", r"\b("]
+        .iter()
+        .any(|p| text.contains(p))
 }
 
 /// Words in a rule's name, tags, folder or description that mean "this is malware".
@@ -200,7 +360,8 @@ fn name_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
         .rsplit_once('.')
         .map(|(stem, _)| crate::identify::extension(stem))
         .unwrap_or_default();
-    if HARMLESS.contains(&before.as_str()) {
+    // Nobody opens a library with a double click, and `Windows.Data.Pdf.dll` is one.
+    if HARMLESS.contains(&before.as_str()) && extension != "dll" {
         add(
             "double_extension",
             25,
@@ -274,6 +435,12 @@ fn program_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
             10,
             "It can write code into another running program. Electron apps contain the Chromium browser, which does this to lock down its own helper programs.".into(),
         );
+    } else if writes && starts_code && says_chromium(report) {
+        add(
+            "code_injection",
+            10,
+            "It can write code into another running program. The file says it is part of the Chromium browser, which does this to lock down its own helper programs.".into(),
+        );
     } else if writes && starts_code {
         add(
             "code_injection",
@@ -312,13 +479,6 @@ fn program_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
             "It asks Windows for almost nothing and most of it looks scrambled, so its real needs are probably hidden.".into(),
         );
     }
-    if s.authenticode == Some(false) {
-        add(
-            "no_signature",
-            3,
-            "It carries no digital signature inside the file, so the file alone doesn't say who made it. Many small tools and Windows's own files are like this.".into(),
-        );
-    }
 }
 
 fn text_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
@@ -335,7 +495,7 @@ fn text_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
         let found = if report.identity.format == Format::Script {
             report.strings.items.iter().any(|s| regex.is_match(&s.text))
         } else {
-            of_kind(StringKind::Command).any(|s| regex.is_match(s))
+            of_kind(StringKind::Command).any(|s| regex.is_match(s) && !is_pattern(s))
         };
         if found {
             add(id, *points, (*text).to_owned());
@@ -347,7 +507,10 @@ fn text_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
     let public = of_kind(StringKind::Url)
         .filter_map(|s| BARE_ADDRESS.captures(s))
         .filter_map(|c| c[1].parse::<std::net::Ipv4Addr>().ok())
-        .find(|ip| !ip.is_loopback() && !ip.is_private() && !ip.is_unspecified());
+        // Cloud providers answer programs at 169.254.169.254.
+        .find(|ip| {
+            !(ip.is_loopback() || ip.is_private() || ip.is_unspecified() || ip.is_link_local())
+        });
     if let Some(ip) = public {
         add(
             "bare_ip_link",
@@ -431,10 +594,12 @@ pub fn notes(report: &Report) -> Vec<String> {
         ));
     }
     if let Some(s) = &report.structure {
-        if s.authenticode == Some(true) {
-            note(
-                "It carries a digital signature. Basira sees that it is there but does not check that it is valid.",
-            );
+        match &report.signature {
+            Some(signature) if signature.is_valid() => note(&signature.sentence()),
+            None if s.authenticode == Some(true) => note(
+                "It carries a digital signature. Basira could not ask Windows whether it is valid.",
+            ),
+            _ => {}
         }
         if let Some(overlay) = &s.overlay {
             note(&format!(
@@ -450,6 +615,14 @@ pub fn notes(report: &Report) -> Vec<String> {
         note("Nothing suspicious was found. That is a good sign, not a guarantee.");
     }
     notes
+}
+
+/// The file's own details can be false, so this only makes one reason lighter.
+fn says_chromium(report: &Report) -> bool {
+    report.structure.as_ref().is_some_and(|s| {
+        let company = s.version_info.get("CompanyName");
+        company.is_some_and(|c| c == "The Chromium Authors" || c == "Google LLC")
+    })
 }
 
 #[cfg(test)]
@@ -520,6 +693,7 @@ mod tests {
             ..Pe::default()
         }
         .build();
+        assert!(!ids(&look("Windows.Data.Pdf.dll", &data)).contains(&"double_extension"));
         let report = look("invoice.pdf.exe", &data);
         for id in [
             "packed_code",
@@ -561,7 +735,77 @@ mod tests {
             reason.unwrap().points
         };
         assert_eq!(points(b"plain"), 25);
-        assert_eq!(points(b"Electron loads app.asar"), 10);
+        assert_eq!(points(b"ELECTRON_RUN_AS_NODE loads app.asar"), 10);
+    }
+
+    #[test]
+    fn commands_alone_are_never_high_and_patterns_do_not_count() {
+        let with = |text: &[u8]| {
+            let data = Pe {
+                overlay: text,
+                ..Pe::default()
+            }
+            .build();
+            look("tool.exe", &data)
+        };
+        let commands =
+            with(b"vssadmin delete shadows /all\0netsh advfirewall set allprofiles state off\0");
+        assert_eq!(commands.score.level, Level::Medium);
+        assert_eq!(commands.score.value, 48);
+        // A tool that looks for such commands has them as patterns.
+        let scanner = with(br"(?i)vssadmin.*delete|shadowcopy.*delete");
+        assert_eq!(ids(&scanner), ["no_signature"]);
+        // The start of a command that the program never finishes.
+        assert_eq!(ids(&with(b"powershell.exe -E \0")), ["no_signature"]);
+        assert!(ids(&with(b"powershell.exe -enc SQBFAFgA\0")).contains(&"encoded_powershell"));
+        // The address where cloud providers answer programs.
+        assert_eq!(
+            ids(&with(b"http://169.254.169.254/latest\0")),
+            ["no_signature"]
+        );
+    }
+
+    #[test]
+    fn what_capa_finds_adds_a_few_points() {
+        use crate::tools::{Status, ToolReport};
+        let mut report = look("tool.exe", &Pe::default().build());
+        let mut capa = ToolReport::new("capa", Status::Ok, "");
+        capa.data = Some(serde_json::json!({ "capabilities": [
+            { "name": "a", "namespace": "host-interaction/process/inject" },
+            { "name": "b", "namespace": "host-interaction/file-system/read" },
+            { "name": "c", "namespace": "collection/keylog" },
+        ]}));
+        report.tools.push(capa);
+        super::add_capabilities(&mut report);
+        super::add_capabilities(&mut report);
+        assert_eq!(report.score.value, 3 + 22);
+        assert_eq!(ids(&report), ["capa_abilities", "no_signature"]);
+    }
+
+    #[test]
+    fn a_valid_signature_lowers_abilities_but_not_rules() {
+        use crate::signature::{Signature, Trust};
+        let data = Pe {
+            imports: &[(
+                "KERNEL32.dll",
+                &["WriteProcessMemory", "CreateRemoteThread"],
+            )],
+            ..Pe::default()
+        }
+        .build();
+        let mut report = look("tool.exe", &data);
+        assert_eq!(report.score.value, 28);
+        let mut judged = |trust| {
+            report.signature = Some(Signature {
+                trust,
+                signer: Some("Example Ltd".into()),
+                from_catalog: false,
+            });
+            super::score(&report, &data)
+        };
+        assert_eq!(judged(Trust::Valid).value, 9);
+        assert_eq!(judged(Trust::Missing).value, 28);
+        assert_eq!(judged(Trust::Changed).value, 55);
     }
 
     #[test]

@@ -11,6 +11,10 @@ pub struct Report {
     pub identity: Identity,
     pub hashes: Hashes,
     pub structure: Option<Structure>,
+    /// What Windows says about the signature. `None` when nobody asked, for
+    /// example for bytes in memory or on another system.
+    #[serde(default)]
+    pub signature: Option<crate::signature::Signature>,
     pub strings: Strings,
     pub yara: Yara,
     pub apk: Option<Apk>,
@@ -69,6 +73,9 @@ pub struct Identity {
     pub is_dotnet: bool,
     pub is_electron: bool,
     pub is_pyinstaller: bool,
+    /// Languages and app frameworks that left their marks inside.
+    #[serde(default)]
+    pub built_with: Vec<String>,
     pub installer: Option<String>,
 }
 
@@ -98,6 +105,9 @@ pub struct Structure {
     pub overlay: Option<Overlay>,
     pub authenticode: Option<bool>,
     pub is_dotnet: bool,
+    /// `window` or `terminal` for Windows programs.
+    #[serde(default)]
+    pub interface: Option<String>,
     pub warnings: Vec<String>,
 }
 

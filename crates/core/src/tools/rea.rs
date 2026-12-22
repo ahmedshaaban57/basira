@@ -260,6 +260,74 @@ pub fn analyze(path: &Path, config: &Config) -> ToolReport {
     })
 }
 
+/// What a .NET program is made of: its libraries, built-in files and windows.
+/// REA only reads the program's own lists for this.
+pub fn managed(path: &Path, config: &Config) -> ToolReport {
+    const TOOL: &str = "rea_managed";
+    let ask = |command: &str| {
+        let args = args(&[&command, &path, &"--detail", &"complete"]);
+        call(TOOL, config, true, &args, |_| String::new())
+    };
+    let (mut report, members) = std::thread::scope(|scope| {
+        let members = scope.spawn(|| ask("inspect-managed-members"));
+        let first = ask("inspect-managed-artifact");
+        (first, members.join().ok())
+    });
+    let Some(data) = report.data.take_if(|_| report.status == Status::Ok) else {
+        return report;
+    };
+    let empty = Vec::new();
+    let texts = |list: &Value, key: &str| -> Vec<Value> {
+        let list = list.as_array().unwrap_or(&empty);
+        list.iter().map(|x| x[key].clone()).collect()
+    };
+    let result = &data["normalized_result"];
+    let references: Vec<Value> = result["references"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .map(|r| json!({ "name": r["name"], "version": r["version"] }))
+        .collect();
+    let types = members
+        .filter(|m| m.status == Status::Ok)
+        .and_then(|m| m.data)
+        .map_or_else(Vec::new, |d| {
+            texts(&d["normalized_result"]["types"], "full_name")
+        });
+    // Names of windows and pages say what people can open.
+    const SCREENS: [&str; 7] = [
+        "Window",
+        "Form",
+        "Page",
+        "Dialog",
+        "View",
+        "Screen",
+        "UserControl",
+    ];
+    let screens: Vec<&Value> = types
+        .iter()
+        .filter(|t| {
+            let name = t.as_str().unwrap_or_default();
+            SCREENS.iter().any(|s| name.ends_with(s)) && !name.contains('<')
+        })
+        .take(200)
+        .collect();
+    report.message = format!(
+        "REA found {}, {} and {} in this .NET program.",
+        plural(references.len(), "library"),
+        plural(screens.len(), "window or page"),
+        plural(types.len(), "type"),
+    );
+    report.data = Some(json!({
+        "framework": result["target_frameworks"][0],
+        "references": references,
+        "resources": texts(&result["resources"], "name"),
+        "screens": screens,
+        "types": types.len(),
+    }));
+    report
+}
+
 /// Works out what an installed app is built with.
 pub fn inspect_desktop_application(folder: &Path, config: &Config) -> ToolReport {
     let folder = absolute(folder);

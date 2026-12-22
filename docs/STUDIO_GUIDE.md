@@ -20,8 +20,9 @@ Add something to study in one of these ways:
 - **Type a name**: looks in winget, npm, PyPI, crates.io, NuGet or GitHub releases. Again, you see the size first.
 
 To study an installed app, add its **folder**, not its shortcut. Many apps are in
-`C:\Program Files` or `C:\Users\<you>\AppData\Local\Programs`. A setup file only
-shows you the installer, because the app inside it is still packed.
+`C:\Program Files` or `C:\Users\<you>\AppData\Local\Programs`. A setup file mostly
+shows you the installer, because the app inside it is still packed. For NSIS and
+MSI setup files, Basira lists the names of the packed files if 7-Zip is installed.
 
 Each thing you add is a **case** in the list on the left. The colour and the
 number show how much it deserves a closer look. Click × to remove a case. Your
@@ -34,7 +35,7 @@ Ghidra, FLOSS, Kuna) and can take many minutes.
 
 | Tab | What it shows | How to use it |
 |---|---|---|
-| Overview | The score, the reason for every point, and the fingerprints | Read this first. A low score is not proof that a file is safe |
+| Overview | The score, the reason for every point, whether Windows accepts the signature, and the fingerprints | Read this first. A low score is not proof that a file is safe |
 | Made with | The compiler, packer or installer, and what the file says about itself | Look for "packed": it hides what a file does |
 | Structure | The parts of the program and the Windows functions it borrows | Open "Network" or "Other programs" to see what it could do |
 | Strings | Readable text inside the file | Choose "Links" or "Commands", or search |
@@ -52,8 +53,8 @@ Ghidra, FLOSS, Kuna) and can take many minutes.
 ## Feature finder
 
 Shows which features an app has, such as auto-update, a tray icon or login with
-Google. Open a feature to see the clues, the file they are in, and open tools to
-build the same thing yourself.
+Google. Open a feature to see the clues, the file they are in, open tools to build
+the same thing yourself, and how to check that yours works.
 
 - **Seen** means there is a direct clue, such as a library or a function call.
 - **Guessed** means only some text points to it. Check before you believe it.
@@ -94,7 +95,9 @@ compare** adds REA's own view.
 
 Saving the same case in the same place again replaces these files.
 
-**Prompt for an AI** is text for an AI helper. It asks for a plan for your own
+**Prompt for an AI** is text for an AI helper. First write in one sentence what
+the app is for, in the box above it. That helps the AI more than anything Basira
+finds. The app's own name is left out. It asks for a plan for your own
 new app with open libraries, and tells the AI not to copy the studied app and not
 to invent what is unknown. Licences marked "usually" are only the normal licence
 of that library, so check them before you use it.
@@ -119,6 +122,7 @@ Nothing in the other app changes.
 | You see | Do this |
 |---|---|
 | "your antivirus blocked it" | Leave it. Basira doesn't work around your antivirus |
+| "Left out" beside capa | The file is over 10 MB. Press Deep scan if you need capa's answer |
 | "Too slow" beside a tool | Raise the time limit in Settings, then scan again |
 | "This folder is no longer there" | The app was moved or removed. Add its new folder |
 | "Is it running?" after Ask your own AI | Start Ollama or Helper, then ask again |

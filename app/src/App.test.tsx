@@ -32,7 +32,9 @@ const report: Report = {
     is_electron: false,
     is_pyinstaller: false,
     installer: null,
+    built_with: ['Rust'],
   },
+  signature: { trust: 'untrusted', signer: 'Someone', from_catalog: false },
   hashes: { md5: 'm', sha1: 's', sha256: id, tlsh: null },
   structure: {
     kind: 'pe',
@@ -420,8 +422,13 @@ test('two cases stand side by side and can be saved', async () => {
 test('the report tab saves files, and Helper is asked only when switched on', async () => {
   await openCase(/^tool\.exe/)
   await screen.findByText('It looks odd.')
+  expect(screen.getByText(/Windows doesn't trust the one who made it.*Signed by: Someone/)).toBeTruthy()
   tab('Report')
   expect(await screen.findByText(/This is switched off/)).toBeTruthy()
+  const purpose = screen.getByLabelText(/What is this app for/)
+  fireEvent.change(purpose, { target: { value: 'It keeps notes' } })
+  await act(async () => void fireEvent.blur(purpose))
+  expect(asked('get_texts').at(-1)?.args.purpose).toBe('It keeps notes')
   picked = null as never
   fireEvent.click(screen.getByRole('button', { name: 'Save report and blueprint' }))
   await act(async () => {})
