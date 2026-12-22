@@ -46,7 +46,7 @@ pub struct ToolReport {
 }
 
 impl ToolReport {
-    fn new(tool: &str, status: Status, message: impl Into<String>) -> Self {
+    pub(crate) fn new(tool: &str, status: Status, message: impl Into<String>) -> Self {
         Self {
             tool: tool.to_owned(),
             status,

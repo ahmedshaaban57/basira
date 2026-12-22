@@ -384,11 +384,50 @@ fn the_other_rea_commands_work() {
     for report in [
         rea::inspect_desktop_application(lab.dir.path(), &lab.config),
         rea::compare_artifacts(&file, &file, &lab.config),
-        rea::trace_application_feature(&Value::Null, &lab.config),
+        rea::trace_application_feature(&Value::Null, None, &lab.config),
         rea::guided_workflows(&lab.config),
     ] {
         assert_eq!(report.status, Status::Ok, "{report:?}");
     }
+}
+
+#[test]
+fn rea_reads_an_app_once_and_lists_the_places_it_finds() {
+    let lab = Lab::new();
+    lab.rea("7.1.0");
+    lab.rea_says(
+        "analyze-javascript-application",
+        r#"{"summary":{"normalized_result":{"parent_evidence_id":"ev_1"}}}"#,
+        true,
+    );
+    lab.rea_says(
+        "trace-application-feature",
+        r#"{"normalized_result":{"graph":{"nodes":[{"kind":"channel","observations":[
+            {"label":"check-update","evidence":{"location":{"value":{"source":"main.js","start":{"line":3}}}}}]},
+            {"kind":"module","observations":[{"label":"841"}]}]}}}"#,
+        true,
+    );
+    let app = lab.write("app.asar", "harmless");
+    let cache = lab.dir.path().join("case");
+    fs::create_dir_all(&cache).unwrap();
+    // The fake REA saves nothing, so the test does it.
+    let ask = || rea::find_feature(&app, &["update".to_owned()], &cache, &lab.config);
+    let report = ask();
+    assert_eq!(report.status, Status::Ok, "{report:?}");
+    // Every kind of question gave the same place, which counts once.
+    let places = report.data.unwrap()["places"].clone();
+    assert_eq!(
+        places,
+        serde_json::json!([
+            {"kind":"channel","name":"check-update","place":"main.js","line":3,"direct":true},
+            {"kind":"module","name":"841","place":null,"line":null,"direct":false},
+        ])
+    );
+    lab.write("case/rea-app.json", "{}");
+    assert_eq!(ask().status, Status::Ok);
+    let calls =
+        fs::read_to_string(lab.dir.path().join("bin/node_modules/rea-agents/calls.txt")).unwrap();
+    assert_eq!(calls.matches("analyze-javascript-application").count(), 1);
 }
 
 #[test]

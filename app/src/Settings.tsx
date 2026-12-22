@@ -48,6 +48,13 @@ export function Settings(props: { onTheme: (theme: Config['theme']) => void }) {
     change({ tools: { ...config.tools, [key]: value || null } })
   const setNetwork = (part: Partial<Config['network']>) =>
     change({ network: { ...config.network, ...part } })
+  const setHelper = (part: Partial<Config['helper']>) => change({ helper: { ...config.helper, ...part } })
+  const helper = (key: 'url' | 'ollama_url' | 'model', label: string) => (
+    <label>
+      {label}
+      <input value={config.helper[key]} onChange={(e) => setHelper({ [key]: e.target.value })} />
+    </label>
+  )
   const pick = async (directory: boolean, use: (path: string) => void) => {
     const picked = await open({ directory }).catch((e) => setMessage(String(e)))
     if (typeof picked === 'string') use(picked)
@@ -183,6 +190,27 @@ export function Settings(props: { onTheme: (theme: Config['theme']) => void }) {
             </div>
           )
         })}
+      </section>
+      <section>
+        <h3>Ask Helper</h3>
+        <p className="quiet">
+          Sends a short text about a case to your own AI helper. You see the text first, and the file is never sent.
+        </p>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={config.helper.enabled}
+            onChange={(e) => setHelper({ enabled: e.target.checked })}
+          />
+          Show the Ask Helper button in the Report tab
+        </label>
+        {config.helper.enabled && (
+          <>
+            {helper('url', 'Address of Helper. Leave it empty to use Ollama')}
+            {helper('ollama_url', 'Address of Ollama')}
+            {helper('model', 'Model in Ollama')}
+          </>
+        )}
       </section>
       <section>
         <h3>Outside tools</h3>

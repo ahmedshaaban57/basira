@@ -1,39 +1,13 @@
 // Getting a file from the internet: by link or by name. Nothing is downloaded
 // until the user has seen the size and pressed Download.
 import { listen } from '@tauri-apps/api/event'
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { api, type Case, type Offer, type Package, type PackageFiles, type Source } from './api'
+import { useAsk } from './useAsk'
 import { clean, size, sources } from './words'
 
 interface Props {
   onCase: (c: Case) => void
-}
-
-/** Runs one question at a time and keeps its error. Late answers are dropped. */
-function useAsk() {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const last = useRef(0)
-  useEffect(
-    () => () => {
-      last.current = -1
-    },
-    [],
-  )
-  const ask = async <T,>(question: Promise<T>, use: (answer: T) => void) => {
-    const mine = ++last.current
-    setBusy(true)
-    setError('')
-    try {
-      const answer = await question
-      if (last.current === mine) use(answer)
-    } catch (e) {
-      if (last.current === mine) setError(String(e))
-    } finally {
-      if (last.current === mine) setBusy(false)
-    }
-  }
-  return { busy, error, ask }
 }
 
 export function LinkForm({ onCase }: Props) {

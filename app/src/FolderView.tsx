@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { FolderReport, Program } from './api'
-import { Later, RawTool, Tabs } from './Tabs'
+import { type StudyProps, studyTabs } from './Study'
+import { RawTool, Tabs } from './Tabs'
 import { clean, count, levels, size } from './words'
 
-export function FolderView(props: { report: FolderReport; busy: boolean; deep: boolean }) {
+export function FolderView(props: { report: FolderReport; busy: boolean; deep: boolean } & StudyProps) {
   const { report, busy, deep } = props
   return (
     <Tabs
@@ -22,9 +23,7 @@ export function FolderView(props: { report: FolderReport; busy: boolean; deep: b
             />
           ),
         },
-        { name: 'Feature finder', body: () => <Later what="It will show how an app does things like auto-update." /> },
-        { name: 'Compare', body: () => <Later what="It will put two cases side by side." /> },
-        { name: 'Report', body: () => <Later what="It will save the findings as a file you can share." /> },
+        ...studyTabs(props),
       ]}
     />
   )

@@ -10,6 +10,7 @@ pub mod scan;
 pub mod score;
 pub mod strings;
 pub mod structure;
+pub mod study;
 pub mod tools;
 pub mod yara;
 

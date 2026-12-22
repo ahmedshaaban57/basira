@@ -124,3 +124,23 @@
 - PyPI has no search, so only an exact name works there.
 - The lookup keys are saved as plain text in `basira.toml`, and the Settings page says so.
 - The encryption library `ring` stays, although rustls marks it as old for lacking post-quantum key exchange. The replacement needs extra build tools.
+
+## Phase 6, reports and studying apps (2026-12-22)
+
+**Built:** the App Blueprint, the feature finder with 51 features in `features.toml`, comparing two cases, saving `report`, `blueprint` and `compare` as `.md` and `.json`, "Ask your own AI", "Send to another app", `docs/STUDIO_GUIDE.md`, and two new commands: `basira blueprint` and `basira compare`. The engine part is `crates/core/src/study`; the screens are in `app/src/Study.tsx`.
+
+**Tests:** the full run of `scripts/test.ps1` passed every step: 135 passed, 0 failed (core 75, cli 6, studio Rust 31, studio screens 15, Node 4, Python 4).
+
+**Tried for real**, in the release build with separate test data: the installed Obsidian folder (25 features, 16 libraries, sensible blueprint), notepad.exe, and Notepad++. Obsidian against GitHub Copilot took 87 s with the command. Free-text search for "graph view" found 13 places. REA's first look at Obsidian took about 6 minutes, and after that a question took 6 s; for auto-update it named 8 places in `main.js`. REA compared notepad.exe with Notepad++. "Ask your own AI" got an answer from `qwen3.5:9b` through Ollama in 16 s. "Send to another app" wrote its file in the test outbox.
+
+**Not tried:** the address of a real helper, the window that asks where to save (the save itself was tried by a script), "Make my own copy" in the real app, and copying the prompt with a real click. The screen tests cover them with pretend answers, except copying.
+
+**Choices made**
+- "Seen" needs a direct clue, such as a library, a borrowed function or a name in code. Plain text only counts as "guessed".
+- An AI helper of your own has no fixed way of taking questions, so Basira sends POST `{"message": "..."}` and reads `reply`, `response`, `answer`, `message` or `text`.
+- The text for the helper is shown first and can be edited. Plain http is only allowed to this computer, unless the setting for http links is on.
+- REA also returns code that is only connected to a match, 83 parts in Obsidian's case. Those are folded away under the direct ones.
+- REA's search only works for apps made of web code. Its knowledge of an app is kept with the case, so only the first question is slow.
+- "Send to another app" takes single files only.
+- Licences marked "usually" are the normal licence of a well-known library, not something read from the app.
+- An opened tab stays alive when another is chosen, so a slow answer isn't lost.

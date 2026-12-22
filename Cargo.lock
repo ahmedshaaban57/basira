@@ -435,6 +435,7 @@ dependencies = [
 name = "basira-core"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "goblin",
  "infer",
  "lief",

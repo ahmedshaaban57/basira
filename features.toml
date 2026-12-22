@@ -1,0 +1,504 @@
+# The features Basira looks for when it studies an app.
+#
+# To change the list, press "Make my own copy" on the Feature finder tab. Basira
+# then uses the copy beside your basira.toml instead of this built-in list.
+#
+# Each feature needs id, name, about and build (open tools to make your own).
+# The rest are clues, and upper and lower case are the same:
+#   libraries    a library that the app ships or names
+#   imports      a Windows function that a program borrows (without A or W)
+#   code         text in the app's web code, such as Electron's own names
+#   dotnet       a name that .NET code refers to
+#   capa         part of the name of something capa found
+#   permissions  part of an Android permission
+#   files        a file name in the app's folder (or the end of it)
+#   resources    a kind of resource inside a program
+#   strings      any other text, which only counts as a guess
+#   rea          words REA looks for when you press "Ask REA"
+
+[[feature]]
+id = "auto_update"
+name = "Auto-update"
+about = "It looks for new versions and installs them by itself."
+build = "electron-updater, the Tauri updater plugin, or Velopack"
+libraries = ["electron-updater", "velopack", "squirrel", "winsparkle", "autoupdater.net", "netsparkleupdater", "tauri-plugin-updater"]
+code = ["autoUpdater", "checkForUpdates", "quitAndInstall"]
+files = ["app-update.yml", "squirrel.exe", "winsparkle.dll", "updater.exe"]
+strings = ["latest.yml", "appcast.xml", "check for updates"]
+rea = ["update"]
+
+[[feature]]
+id = "tray_icon"
+name = "Tray icon"
+about = "It keeps a small icon near the clock."
+build = "Electron's Tray, the Tauri tray-icon feature, or pystray"
+libraries = ["tray-icon", "pystray", "systray"]
+imports = ["Shell_NotifyIcon"]
+code = [".Tray(", "setContextMenu("]
+dotnet = ["NotifyIcon"]
+
+[[feature]]
+id = "notifications"
+name = "Notifications"
+about = "It shows messages in the corner of the screen."
+build = "the web Notification API, the Tauri notification plugin, or winotify"
+libraries = ["node-notifier", "winrt-notification", "tauri-plugin-notification", "microsoft.toolkit.uwp.notifications", "wintoast", "plyer"]
+code = ["new Notification(", "showNotification("]
+dotnet = ["ToastNotification"]
+rea = ["notif"]
+permissions = ["POST_NOTIFICATIONS"]
+strings = ["ToastGeneric", "Windows.UI.Notifications"]
+
+[[feature]]
+id = "login_google"
+name = "Login with Google"
+about = "People can sign in with their Google account."
+build = "AppAuth, openid-client or Auth.js, with your own Google client ID"
+libraries = ["google-auth-library", "googleapis", "google.apis.auth", "play-services-auth"]
+strings = ["accounts.google.com/o/oauth2", "oauth2.googleapis.com", "apps.googleusercontent.com", "accounts.google.com/signin"]
+
+[[feature]]
+id = "login_other"
+name = "Login with another service"
+about = "People can sign in with Microsoft, GitHub, Apple or a similar account."
+build = "openid-client, Auth.js or MSAL"
+libraries = ["@azure/msal-node", "@azure/msal-browser", "microsoft.identity.client", "passport", "next-auth", "@auth0/auth0-spa-js"]
+strings = ["login.microsoftonline.com", "github.com/login/oauth", "appleid.apple.com/auth", "discord.com/api/oauth2", ".auth0.com"]
+
+[[feature]]
+id = "screen_capture"
+name = "Screen capture"
+about = "It can take pictures or video of the screen."
+build = "Electron's desktopCapturer, the windows-capture or xcap crate, or mss for Python"
+libraries = ["screenshot-desktop", "xcap", "windows-capture", "scrap", "mss", "sharpdx.dxgi"]
+imports = ["PrintWindow", "D3D11CreateDeviceAndDuplication", "CreateDXGIDuplicationManager"]
+code = ["desktopCapturer", "getDisplayMedia"]
+dotnet = ["CopyFromScreen", "GraphicsCaptureItem"]
+capa = ["capture screenshot"]
+permissions = ["FOREGROUND_SERVICE_MEDIA_PROJECTION"]
+strings = ["GraphicsCaptureSession", "IDXGIOutputDuplication"]
+
+[[feature]]
+id = "camera_microphone"
+name = "Camera and microphone"
+about = "It can record video or sound."
+build = "the web MediaDevices API, nokhwa and cpal for Rust, or OpenCV"
+libraries = ["cpal", "nokhwa", "naudio", "pyaudio", "sounddevice", "portaudio", "opencv", "opencv_world"]
+imports = ["waveInOpen", "MFCreateDeviceSource", "MFEnumDeviceSources"]
+code = ["getUserMedia", "MediaRecorder("]
+dotnet = ["MediaCapture", "WaveInEvent"]
+capa = ["capture microphone", "capture webcam"]
+permissions = ["permission.CAMERA", "RECORD_AUDIO"]
+
+[[feature]]
+id = "file_sync"
+name = "File sync and cloud storage"
+about = "It keeps files the same on several devices, or stores them online."
+build = "rclone, the AWS SDK with any S3 storage, or Syncthing's protocol"
+libraries = ["@aws-sdk/client-s3", "aws-sdk", "awssdk.s3", "azure.storage.blobs", "dropbox", "@google-cloud/storage", "firebase", "webdav", "chokidar", "boto3"]
+imports = ["CfRegisterSyncRoot", "CfConnectSyncRoot"]
+strings = ["api.dropboxapi.com", "www.googleapis.com/drive", "graph.microsoft.com", ".s3.amazonaws.com", "firebasestorage.googleapis.com"]
+
+[[feature]]
+id = "file_watching"
+name = "Watching files for changes"
+about = "It notices when files in a folder change."
+build = "chokidar, the notify crate, or watchdog for Python"
+libraries = ["chokidar", "@parcel/watcher", "notify", "watchdog"]
+imports = ["ReadDirectoryChangesW", "ReadDirectoryChangesExW", "FindFirstChangeNotification"]
+code = [".watchFile(", "fs.watch("]
+dotnet = ["FileSystemWatcher"]
+
+[[feature]]
+id = "start_with_windows"
+name = "Starts with Windows"
+about = "It can start by itself when the computer starts."
+build = "Electron's setLoginItemSettings, the Tauri autostart plugin, or auto-launch"
+libraries = ["auto-launch", "tauri-plugin-autostart"]
+code = ["setLoginItemSettings"]
+rea = ["login", "startup"]
+capa = ["persist via run registry key", "persist via startup"]
+permissions = ["RECEIVE_BOOT_COMPLETED"]
+strings = ['CurrentVersion\Run', "openAtLogin"]
+
+[[feature]]
+id = "global_shortcuts"
+name = "Global keyboard shortcuts"
+about = "Its shortcuts work even while another program is in front."
+build = "Electron's globalShortcut, or the global-hotkey crate"
+libraries = ["global-hotkey", "tauri-plugin-global-shortcut", "iohook", "uiohook-napi", "keyboard", "pynput"]
+imports = ["RegisterHotKey"]
+code = ["globalShortcut"]
+dotnet = ["RegisterHotKey"]
+
+[[feature]]
+id = "clipboard"
+name = "Clipboard"
+about = "It can read or change what was copied."
+build = "the web Clipboard API, or the arboard crate"
+libraries = ["arboard", "clipboardy", "pyperclip", "tauri-plugin-clipboard-manager"]
+imports = ["SetClipboardData", "GetClipboardData", "AddClipboardFormatListener"]
+code = ["navigator.clipboard", "clipboard.writeText", "clipboard.readText"]
+capa = ["clipboard"]
+
+[[feature]]
+id = "drag_and_drop"
+name = "Drag and drop"
+about = "People can drop files on its window."
+build = "the web Drag and Drop API, or Tauri's drag-drop event"
+imports = ["DragQueryFile", "DragAcceptFiles", "RegisterDragDrop"]
+code = ["dataTransfer.files", "getPathForFile"]
+
+[[feature]]
+id = "menus_shortcuts"
+name = "Menus and keyboard shortcuts"
+about = "It has menus or shortcuts such as Ctrl+S."
+build = "Electron's Menu, the muda crate, or the web keydown event"
+libraries = ["muda", "mousetrap", "hotkeys-js", "@tanstack/react-hotkeys"]
+imports = ["LoadAccelerators", "TranslateAccelerator", "TrackPopupMenu"]
+code = ["buildFromTemplate("]
+resources = ["accelerator", "menu"]
+rea = ["menu"]
+
+[[feature]]
+id = "single_instance"
+name = "Runs only once"
+about = "Opening it twice shows the window that is already open."
+build = "Electron's requestSingleInstanceLock, or the Tauri single-instance plugin"
+libraries = ["tauri-plugin-single-instance", "single-instance"]
+code = ["requestSingleInstanceLock"]
+
+[[feature]]
+id = "deep_links"
+name = "Opens from links"
+about = "Special links such as myapp:// open it."
+build = "Electron's setAsDefaultProtocolClient, or the Tauri deep-link plugin"
+libraries = ["tauri-plugin-deep-link"]
+code = ["setAsDefaultProtocolClient", "open-url"]
+strings = ["URL Protocol"]
+
+[[feature]]
+id = "crash_reports"
+name = "Crash reports"
+about = "It can send details to its makers when it fails."
+build = "Sentry's open SDKs, or GlitchTip as your own server"
+libraries = ["@sentry/electron", "@sentry/browser", "@sentry/node", "sentry", "sentry-sdk", "bugsnag", "crashpad", "breakpad", "appcenter"]
+imports = ["MiniDumpWriteDump", "WerRegisterCustomMetadata"]
+code = ["crashReporter"]
+files = ["crashpad_handler.exe", "crashreporter.exe"]
+strings = ["ingest.sentry.io", "crashpad"]
+
+[[feature]]
+id = "usage_statistics"
+name = "Usage statistics"
+about = "It can report how people use it."
+build = "PostHog or Plausible on your own server, and ask people first"
+libraries = ["posthog-js", "posthog-node", "mixpanel", "mixpanel-browser", "@segment/analytics-node", "amplitude-js", "applicationinsights", "microsoft.applicationinsights", "firebase-analytics"]
+strings = ["google-analytics.com", "googletagmanager.com", "api.mixpanel.com", "api.segment.io", "api2.amplitude.com", "app.posthog.com", "applicationinsights.azure.com"]
+
+[[feature]]
+id = "local_database"
+name = "Local database"
+about = "It keeps its data in a database file on the computer."
+build = "SQLite, through better-sqlite3 or rusqlite"
+libraries = ["better-sqlite3", "sqlite3", "e_sqlite3", "sql.js", "rusqlite", "sqlx", "dexie", "idb", "realm", "leveldown", "lmdb", "rocksdb", "litedb", "microsoft.data.sqlite", "system.data.sqlite", "sqlite"]
+imports = ["sqlite3_open", "sqlite3_open_v2", "sqlite3_prepare_v2"]
+code = ["indexedDB"]
+capa = ["sqlite"]
+strings = ["SQLite format 3", "CREATE TABLE IF NOT EXISTS"]
+
+[[feature]]
+id = "settings"
+name = "Saved settings"
+about = "It remembers people's choices."
+build = "electron-store, the confy crate, or a small JSON file"
+libraries = ["electron-store", "conf", "confy", "tauri-plugin-store"]
+imports = ["WritePrivateProfileString", "GetPrivateProfileString"]
+code = ["localStorage.setItem"]
+dotnet = ["ApplicationSettingsBase"]
+
+[[feature]]
+id = "password_storage"
+name = "Safe password storage"
+about = "It keeps passwords or tokens in protected storage."
+build = "Electron's safeStorage, the keyring crate, or keyring for Python"
+libraries = ["keytar", "keyring", "windows-credentials"]
+imports = ["CredWrite", "CredRead", "CryptProtectData", "NCryptProtectSecret"]
+code = ["safeStorage"]
+dotnet = ["ProtectedData", "PasswordVault"]
+
+[[feature]]
+id = "encryption"
+name = "Encryption"
+about = "It can encrypt and decrypt data."
+build = "libsodium, the RustCrypto crates, or the web Crypto API"
+libraries = ["libsodium", "libsodium-wrappers", "tweetnacl", "crypto-js", "openssl", "libcrypto", "ring", "aes-gcm", "chacha20poly1305", "cryptography", "bouncycastle.cryptography", "mbedtls"]
+imports = ["BCryptEncrypt", "CryptEncrypt", "NCryptEncrypt"]
+code = ["createCipheriv", "crypto.subtle"]
+dotnet = ["AesGcm", "AesManaged", "CryptoStream"]
+capa = ["encrypt data"]
+
+[[feature]]
+id = "web_requests"
+name = "Talks to web servers"
+about = "It sends requests to websites or online services."
+build = "fetch, reqwest for Rust, or httpx for Python"
+libraries = ["axios", "node-fetch", "got", "undici", "reqwest", "hyper", "requests", "httpx", "libcurl", "okhttp", "retrofit", "restsharp"]
+imports = ["WinHttpSendRequest", "HttpSendRequest", "InternetOpenUrl", "curl_easy_perform", "URLDownloadToFile"]
+code = ["XMLHttpRequest", "fetch("]
+dotnet = ["HttpClient", "WebClient"]
+capa = ["send http request", "receive http response", "connect to http server"]
+permissions = ["permission.INTERNET"]
+
+[[feature]]
+id = "live_connection"
+name = "Live connection"
+about = "It keeps a connection open, so news arrives at once."
+build = "ws, tokio-tungstenite, or Socket.IO"
+libraries = ["ws", "socket.io-client", "tungstenite", "tokio-tungstenite", "websockets", "signalr", "microsoft.aspnetcore.signalr.client", "@microsoft/signalr", "mqtt", "nats"]
+imports = ["WinHttpWebSocketCompleteUpgrade", "WebSocketCreateClientHandle"]
+code = ["new WebSocket("]
+dotnet = ["ClientWebSocket"]
+
+[[feature]]
+id = "calls"
+name = "Calls between people"
+about = "It can carry voice, video or data straight between two computers."
+build = "WebRTC, through the browser, webrtc-rs or LiveKit"
+libraries = ["simple-peer", "peerjs", "webrtc", "livekit-client", "mediasoup-client", "wrtc"]
+code = ["RTCPeerConnection"]
+strings = ["stun:stun."]
+
+[[feature]]
+id = "local_server"
+name = "Small server on this computer"
+about = "It waits for connections, for example from a browser or another part of itself."
+build = "Express or Fastify, axum for Rust, or FastAPI for Python"
+libraries = ["express", "fastify", "koa", "axum", "actix-web", "flask", "fastapi", "uvicorn"]
+imports = ["HttpCreateHttpHandle", "HttpAddUrl"]
+code = ["createServer("]
+dotnet = ["HttpListener", "Kestrel"]
+capa = ["listen for", "start http server", "create tcp socket and listen"]
+
+[[feature]]
+id = "web_pages_inside"
+name = "Shows web pages inside"
+about = "Part of its window is really a web page."
+build = "WebView2, Tauri, or an Electron WebContentsView"
+libraries = ["webview2loader", "microsoft.web.webview2", "libcef", "cefsharp", "wry", "pywebview"]
+code = ["WebContentsView", "BrowserView", "<webview"]
+dotnet = ["WebView2", "WebBrowser"]
+strings = ["CreateCoreWebView2EnvironmentWithOptions"]
+
+[[feature]]
+id = "plugins"
+name = "Plugins"
+about = "Others can add new parts to it."
+build = "a documented plugin folder, or Extism for safe WebAssembly plugins"
+libraries = ["extism", "pluggy", "system.composition", "libloading"]
+code = ["loadPlugin", "registerPlugin", "enablePlugin", "loadExtension"]
+files = ["plugin.json"]
+strings = ["community-plugins", "plugin manifest"]
+rea = ["plugin"]
+
+[[feature]]
+id = "pdf"
+name = "PDF files"
+about = "It can show or make PDF files."
+build = "PDF.js to show them, pdf-lib or typst to make them"
+libraries = ["pdfjs-dist", "pdf-lib", "pdfkit", "jspdf", "pdfium", "pdfsharp", "itext", "pypdf", "reportlab", "mupdf"]
+code = ["printToPDF", "pdfjsLib", "getDocument({"]
+files = ["pdf.worker.js", "pdf.worker.min.js", "pdfium.dll"]
+strings = ["%PDF-1."]
+
+[[feature]]
+id = "printing"
+name = "Printing"
+about = "It can print."
+build = "window.print, or the system's own print window"
+imports = ["PrintDlg", "PrintDlgEx", "StartDoc", "StartDocPrinter"]
+code = ["window.print(", "webContents.print("]
+dotnet = ["PrintDocument"]
+
+[[feature]]
+id = "archives"
+name = "Compressed files"
+about = "It can open or make archives such as ZIP."
+build = "fflate, the zip crate, or 7-Zip as a separate program"
+libraries = ["jszip", "adm-zip", "fflate", "yauzl", "archiver", "zip", "7z", "7za", "zlib", "libarchive", "sharpcompress", "dotnetzip", "zstd"]
+dotnet = ["ZipArchive"]
+capa = ["decompress data"]
+
+[[feature]]
+id = "images"
+name = "Image editing"
+about = "It can resize, convert or change pictures."
+build = "sharp, the image crate, or Pillow"
+libraries = ["sharp", "jimp", "image", "imagemagick", "magick.net", "sixlabors.imagesharp", "skiasharp", "libskia", "pillow", "opencv", "libvips", "libpng"]
+imports = ["GdipSaveImageToFile", "GdipLoadImageFromFile"]
+code = ["createImageBitmap"]
+
+[[feature]]
+id = "video_audio"
+name = "Plays or converts video and sound"
+about = "It handles media files."
+build = "the web video element, FFmpeg as a separate program, or GStreamer"
+libraries = ["libvlc", "libmpv", "mpv", "avcodec", "avformat", "fluent-ffmpeg", "hls.js", "video.js", "howler", "naudio", "bass", "fmod", "gstreamer", "rodio"]
+imports = ["MFCreateMediaSession", "MFCreateSourceReaderFromURL", "PlaySound"]
+code = ["MediaSource("]
+files = ["ffmpeg.exe", "ffprobe.exe"]
+dotnet = ["MediaElement", "MediaPlayer"]
+
+[[feature]]
+id = "ai_models"
+name = "AI models"
+about = "It uses AI, on this computer or online."
+build = "Ollama or llama.cpp on the computer, or an online API with your own key"
+libraries = ["onnxruntime", "onnxruntime-node", "microsoft.ml.onnxruntime", "directml", "llama", "ggml", "openai", "@anthropic-ai/sdk", "anthropic", "torch", "tensorflow", "tensorflowlite", "langchain", "ollama", "transformers"]
+strings = ["api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "127.0.0.1:11434", "localhost:11434", "/v1/chat/completions"]
+
+[[feature]]
+id = "speech"
+name = "Speech"
+about = "It can speak text aloud or understand speech."
+build = "whisper.cpp to listen, Piper to speak"
+libraries = ["whisper", "vosk", "pyttsx3", "piper", "system.speech", "microsoft.cognitiveservices.speech"]
+code = ["speechSynthesis", "SpeechRecognition"]
+dotnet = ["SpeechSynthesizer"]
+
+[[feature]]
+id = "text_in_images"
+name = "Reads text in pictures"
+about = "It can turn a picture of text into real text."
+build = "Tesseract, or the text reader built into Windows"
+libraries = ["tesseract", "tesseract.js", "easyocr", "paddleocr", "windows.media.ocr"]
+dotnet = ["OcrEngine"]
+strings = ["Windows.Media.Ocr", "tessdata"]
+
+[[feature]]
+id = "qr_codes"
+name = "QR codes and barcodes"
+about = "It can make or read codes for a camera."
+build = "qrcode and jsQR, or ZXing"
+libraries = ["qrcode", "jsqr", "zxing", "zxing.net", "@zxing/library", "qrcoder", "zbar"]
+
+[[feature]]
+id = "payments"
+name = "Payments and licences"
+about = "It can take payments or check a paid licence."
+build = "Stripe Checkout, Paddle or Polar"
+libraries = ["stripe", "stripe.net", "@stripe/stripe-js", "@paddle/paddle-js", "billing"]
+permissions = ["vending.BILLING"]
+strings = ["api.stripe.com", "checkout.stripe.com", "api.paddle.com", "api.lemonsqueezy.com", "paypal.com/sdk", "license key", "licence key"]
+
+[[feature]]
+id = "languages"
+name = "Several languages"
+about = "Its text is translated."
+build = "i18next, the Fluent project, or gettext"
+libraries = ["i18next", "react-intl", "vue-i18n", "fluent", "gettext", "libintl", "react-i18next"]
+files = ["/locales/", "/i18n/", "resources.dll"]
+code = ["changeLanguage(", "i18n"]
+
+[[feature]]
+id = "dark_mode"
+name = "Dark mode"
+about = "Its colours can follow the setting in Windows."
+build = "the CSS prefers-color-scheme rule"
+libraries = ["darkmode", "modernwpfui"]
+code = ["prefers-color-scheme", "nativeTheme"]
+strings = ["AppsUseLightTheme"]
+
+[[feature]]
+id = "markdown"
+name = "Markdown"
+about = "It shows or edits simple formatted text."
+build = "markdown-it, or CodeMirror for editing"
+libraries = ["markdown-it", "marked", "remark", "showdown", "pulldown-cmark", "markdig", "mistune"]
+code = ["application/markdown", "markdownToHtml"]
+
+[[feature]]
+id = "text_editor"
+name = "Text or code editor"
+about = "It has a full editor with colours and shortcuts."
+build = "CodeMirror or Monaco"
+libraries = ["codemirror", "@codemirror/view", "@codemirror/state", "monaco-editor", "ace-builds", "prosemirror-view", "@tiptap/core", "quill", "scintilla", "avalonedit", "scilexer"]
+code = ["cm-editor", "monaco-editor", "ProseMirror"]
+
+[[feature]]
+id = "terminal"
+name = "Terminal or commands"
+about = "It can run command-line programs."
+build = "xterm.js with node-pty, or portable-pty for Rust"
+libraries = ["node-pty", "xterm", "@xterm/xterm", "portable-pty", "winpty", "conpty"]
+imports = ["CreatePseudoConsole"]
+code = ["child_process"]
+capa = ["execute command", "create process"]
+rea = ["command", "spawn"]
+
+[[feature]]
+id = "charts"
+name = "Charts and diagrams"
+about = "It draws charts, graphs or diagrams."
+build = "Chart.js, D3 or Mermaid"
+libraries = ["chart.js", "d3", "echarts", "plotly.js", "mermaid", "highcharts", "livecharts", "oxyplot", "matplotlib"]
+code = ["mermaid", "d3-force"]
+
+[[feature]]
+id = "graphics_3d"
+name = "3D graphics"
+about = "It draws with the graphics card."
+build = "three.js, Bevy or Godot"
+libraries = ["three", "babylonjs", "pixi.js", "bevy", "wgpu", "unityplayer", "godot", "sdl2", "sdl3", "glfw3"]
+imports = ["Direct3DCreate9", "D3D11CreateDevice", "D3D12CreateDevice", "vkCreateInstance", "wglCreateContext"]
+code = ["getContext(\"webgl", "WebGLRenderer"]
+
+[[feature]]
+id = "maps_location"
+name = "Maps and location"
+about = "It shows maps or asks where you are."
+build = "Leaflet or MapLibre with OpenStreetMap"
+libraries = ["leaflet", "mapbox-gl", "maplibre-gl", "gmap.net", "play-services-maps", "play-services-location"]
+code = ["navigator.geolocation"]
+permissions = ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]
+strings = ["tile.openstreetmap.org", "maps.googleapis.com"]
+
+[[feature]]
+id = "devices"
+name = "USB, Bluetooth and other devices"
+about = "It talks to devices that are connected to the computer."
+build = "the serialport, node-hid or btleplug libraries"
+libraries = ["serialport", "node-hid", "hidapi", "libusb", "libusb-1.0", "btleplug", "usb", "pyserial", "noble"]
+imports = ["BluetoothFindFirstDevice", "HidD_GetAttributes", "WinUsb_Initialize", "SetupDiGetClassDevs"]
+code = ["navigator.bluetooth", "navigator.usb", "navigator.serial", "navigator.hid"]
+dotnet = ["SerialPort", "BluetoothLEDevice"]
+permissions = ["BLUETOOTH_CONNECT", "permission.NFC"]
+
+[[feature]]
+id = "email"
+name = "Email"
+about = "It can send or read email."
+build = "Nodemailer, or lettre for Rust"
+libraries = ["nodemailer", "lettre", "mailkit", "mimekit", "imapflow"]
+imports = ["MAPISendMail"]
+dotnet = ["SmtpClient"]
+strings = ["smtp.gmail.com", "smtp.office365.com", "MAIL FROM:"]
+
+[[feature]]
+id = "background_service"
+name = "Background service"
+about = "A part of it runs without a window, even when nobody is signed in."
+build = "the windows-service crate, or WinSW"
+libraries = ["windows-service", "node-windows", "topshelf", "microsoft.extensions.hosting.windowsservices"]
+imports = ["StartServiceCtrlDispatcher", "RegisterServiceCtrlHandler", "RegisterServiceCtrlHandlerEx", "CreateService"]
+dotnet = ["ServiceBase"]
+capa = ["create service", "run as service", "persist via windows service"]
+
+[[feature]]
+id = "scheduled_tasks"
+name = "Scheduled tasks"
+about = "Windows starts a part of it at set times."
+build = "Windows Task Scheduler, through schtasks"
+libraries = ["taskscheduler", "microsoft.win32.taskscheduler"]
+capa = ["schedule task", "scheduled task"]
+strings = ["schtasks /create", "schtasks.exe /create", "Schedule.Service"]

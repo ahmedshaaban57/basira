@@ -202,4 +202,35 @@ Basira Studio makes this for a folder. `schema_version` is `basira.folder/1`. Pa
 | `notes` | Sentences about what was skipped, such as links, online-only files or limits |
 | `elapsed_ms` | How long it took |
 
-Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `level`, `reason` (the sentence behind most of the score), `packed`, `signed` (`null` when signing doesn't apply), `company`, `product`, `is_dotnet` and `is_pyinstaller`.
+Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `level`, `reason` (the sentence behind most of the score), `packed`, `signed` (`null` when signing doesn't apply), `company`, `product`, `version`, `is_dotnet` and `is_pyinstaller`.
+
+# App Blueprint
+
+`blueprint.json`, with `schema_version` `basira.blueprint/1`. `blueprint.md` says the same in words and ends with a prompt for an AI.
+
+| Field | Meaning |
+|---|---|
+| `basira_version` | The Basira version that made it |
+| `facts` | `name`, `description`, `size`, `files`, `signing`, `score`, `level`, `reasons` and `sha256` |
+| `stack` | What the app is built on, each with `name` and `why` |
+| `libraries` | Each with `name`, `version`, `license`, `kind` and `place`. Kind "Part of Windows" marks Windows's own DLLs |
+| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints` and `formats`. Each entry has `name`, `place` and `certainty` |
+| `features` | Each with `id`, `name`, `about`, `build` (open tools to make your own), `certainty` and `evidence` (`kind`, `what`, `place`, `strong`) |
+| `unknowns` | Sentences about what Basira could not see, such as packed parts or missing tools |
+
+`certainty` is `seen` (a direct clue) or `guessed` (only some text points to it).
+
+# Comparison
+
+`compare.json`, with `schema_version` `basira.compare/1`.
+
+| Field | Meaning |
+|---|---|
+| `a`, `b` | The `facts` of both, as in a blueprint |
+| `stack` | Names in `both`, `only_a` and `only_b` |
+| `libraries` | The same three lists. Each entry has `name` and the versions `a` and `b` |
+| `features` | Each with `id`, `name`, and in `a` and `b` its certainty, or `null` without a clue |
+
+# Outbox for the other app
+
+"Send to another app" writes `%LOCALAPPDATA%\Basira\outbox\other-app\<sha256>.json`, with `schema_version` `basira.outbox/1`, `created` (seconds since 1970), `source` (where the file came from) and `report` (the full `basira.report/1`).

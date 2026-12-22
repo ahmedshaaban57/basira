@@ -1,5 +1,5 @@
 // Plain-English names and explanations.
-import type { Level, LookupService, Source } from './api'
+import type { Certainty, Level, LookupService, Source } from './api'
 
 export const levels: Record<Level, { name: string; text: string }> = {
   low: { name: 'Low risk', text: 'Basira found little that looks dangerous. That is not proof that it is safe.' },
@@ -87,6 +87,8 @@ const toolNames: Record<string, string> = {
   rea_analyze: 'REA deep analysis',
   rea_desktop: 'REA app overview',
   kuna: 'Kuna',
+  rea_compare: 'REA comparison',
+  rea_trace: 'REA feature search',
 }
 export const toolName = (tool: string) => toolNames[tool] ?? tool
 
@@ -103,6 +105,21 @@ export const toolStatus: Record<string, string> = {
   not_installed: 'Not installed',
   timeout: 'Too slow',
   failed: 'Failed',
+}
+
+export const sureness: Record<Certainty, string> = { seen: 'Seen', guessed: 'Guessed' }
+
+/** Where a clue for a feature was found. */
+export const clueKinds: Record<string, string> = {
+  library: 'Library',
+  import: 'Windows function',
+  code: 'Code',
+  dotnet: '.NET name',
+  capa: 'Found by capa',
+  permission: 'Android permission',
+  file: 'File',
+  resource: 'Built-in resource',
+  text: 'Text',
 }
 
 /** Above this, data looks compressed or encrypted. The engine uses the same limit. */
@@ -130,3 +147,10 @@ export const count = (n: number, word: string) =>
 /** Text from a file may hold invisible characters that reorder the text around them. */
 export const clean = (text: string) =>
   text.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '·')
+
+/** The same for text with several lines. */
+export const cleanLines = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => clean(line))
+    .join('\n')

@@ -129,7 +129,7 @@ impl Store {
     }
 
     /// Ids come from the screen, so they must never name a path outside the store.
-    fn folder(&self, id: &str) -> Result<PathBuf> {
+    pub fn folder(&self, id: &str) -> Result<PathBuf> {
         let hash = id.strip_prefix("folder-").unwrap_or(id);
         let valid = hash.len() == 64
             && hash
@@ -363,14 +363,14 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let bytes = fs::read(path).map_err(|_| "There is no such case.".to_owned())?;
     serde_json::from_slice(&bytes)
         .map_err(|_| "This case is damaged. Remove it and add it again.".to_owned())
 }
 
 /// Written beside the old file first, so a crash never leaves half a file.
-fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
+pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     let new = path.with_extension("new");
     let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
     fs::write(&new, bytes)

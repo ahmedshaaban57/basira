@@ -85,6 +85,8 @@ pub struct Program {
     pub signed: Option<bool>,
     pub company: Option<String>,
     pub product: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
     pub is_dotnet: bool,
     pub is_pyinstaller: bool,
 }
@@ -96,12 +98,12 @@ pub struct Logic {
     pub reasons: Vec<String>,
 }
 
-struct Entry {
-    path: PathBuf,
-    relative: String,
-    size: u64,
+pub(crate) struct Entry {
+    pub path: PathBuf,
+    pub relative: String,
+    pub size: u64,
     /// Only a placeholder; reading it would download it (OneDrive and others).
-    online_only: bool,
+    pub online_only: bool,
 }
 
 /// Studies a folder. `on_progress` gets programs done and programs in total.
@@ -159,7 +161,7 @@ pub fn is_online_only(meta: &std::fs::Metadata) -> bool {
     attributes(meta) & (0x1000 | 0x4_0000 | 0x40_0000) != 0
 }
 
-fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> Vec<Entry> {
+pub(crate) fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> Vec<Entry> {
     let mut files = Vec::new();
     let (mut links, mut unreadable, mut online) = (0, 0, 0);
     for entry in walkdir::WalkDir::new(folder)
@@ -383,6 +385,7 @@ fn summarize(file: &Entry, report: &Report) -> Program {
         signed: structure.and_then(|s| s.authenticode),
         company: info("CompanyName"),
         product: info("ProductName"),
+        version: info("ProductVersion").or_else(|| info("FileVersion")),
         is_dotnet: report.identity.is_dotnet,
         is_pyinstaller: report.identity.is_pyinstaller,
     }
@@ -442,7 +445,7 @@ fn runtimes(files: &[Entry], programs: &[Program]) -> Vec<Runtime> {
 }
 
 /// Libraries that many apps ship, so they don't hold this app's own ideas.
-fn is_common_library(name: &str) -> bool {
+pub(crate) fn is_common_library(name: &str) -> bool {
     const STARTS: [&str; 30] = [
         "api-ms-win",
         "vcruntime",

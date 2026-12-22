@@ -11,6 +11,7 @@ authors = ["Ahmed Shaaban"]
 publish = false
 
 [workspace.dependencies]
+aho-corasick = "1.1"
 anstream = "1.0"
 base64 = "0.23"
 basira-core = { path = "crates/core" }

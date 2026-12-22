@@ -181,12 +181,74 @@ export interface Details {
   folder: FolderReport | null
 }
 
+export type Certainty = 'seen' | 'guessed'
+
+export interface Evidence {
+  kind: string
+  what: string
+  place: string
+  strong: boolean
+}
+
+export interface Study {
+  features: {
+    id: string
+    name: string
+    about: string
+    build: string
+    certainty: Certainty
+    evidence: Evidence[]
+  }[]
+}
+
+export interface FeatureList {
+  own: string | null
+  features: { id: string; name: string }[]
+}
+
+export interface Hit {
+  kind: string
+  text: string
+  place: string
+}
+
+export interface Facts {
+  name: string
+  description: string
+  size: number
+  files: number
+  signing: string
+  score: number
+  level: Level
+}
+
+export interface LibraryPair {
+  name: string
+  a: string
+  b: string
+}
+
+export interface Split<T> {
+  both: T[]
+  only_a: T[]
+  only_b: T[]
+}
+
+export interface Comparison {
+  a: Facts
+  b: Facts
+  stack: Split<string>
+  libraries: Split<LibraryPair>
+  features: { id: string; name: string; a: Certainty | null; b: Certainty | null }[]
+}
+
 export interface Config {
   deep: boolean
   rule_folders: string[]
   theme: 'system' | 'light' | 'dark'
   timeouts: { normal_seconds: number; deep_seconds: number }
   tools: Record<string, string | null>
+  helper: { enabled: boolean; url: string; ollama_url: string; model: string }
   network: { allow_http: boolean; ask_over_mb: number } & Record<LookupService, { enabled: boolean; key: string }>
 }
 
@@ -206,4 +268,17 @@ export const api = {
   download: (offer: Offer) => invoke<Case>('download', { offer }),
   stopDownload: () => invoke<void>('stop_download'),
   lookUp: (id: string, service: LookupService) => invoke<LookupAnswer>('look_up', { id, service }),
+  study: (id: string) => invoke<Study>('get_study', { id }),
+  search: (id: string, text: string) => invoke<Hit[]>('search_case', { id, text }),
+  features: () => invoke<FeatureList>('feature_list'),
+  copyFeatures: () => invoke<string>('copy_feature_list'),
+  /** `what` is a feature's id or any text. */
+  askRea: (id: string, what: string) => invoke<ToolReport>('ask_rea', { id, what }),
+  compare: (a: string, b: string) => invoke<Comparison>('compare_cases', { a, b }),
+  compareWithRea: (a: string, b: string) => invoke<ToolReport>('compare_with_rea', { a, b }),
+  saveReport: (id: string, into: string) => invoke<string>('save_report', { id, into }),
+  saveComparison: (a: string, b: string, into: string) => invoke<string>('save_comparison', { a, b, into }),
+  sendToApp: (id: string) => invoke<string>('send_to_app', { id }),
+  texts: (id: string) => invoke<{ prompt: string; helper: string }>('get_texts', { id }),
+  askHelper: (message: string) => invoke<string>('ask_helper', { message }),
 }

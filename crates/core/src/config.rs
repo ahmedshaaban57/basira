@@ -21,6 +21,8 @@ pub enum ConfigError {
         path: PathBuf,
         source: Box<toml::de::Error>,
     },
+    #[error("the list of features can't be used: {0}")]
+    Features(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -34,6 +36,7 @@ pub struct Config {
     pub theme: Theme,
     pub timeouts: Timeouts,
     pub network: Network,
+    pub helper: Helper,
     pub tools: ToolPaths,
     #[serde(skip)]
     pub search: Search,
@@ -102,6 +105,28 @@ impl std::fmt::Debug for Service {
     /// Keeps the key out of logs and error messages.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Service(enabled: {})", self.enabled)
+    }
+}
+
+/// Basira Studio's "Ask Helper" button. Off until the user switches it on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Helper {
+    pub enabled: bool,
+    /// Where Helper takes questions. Empty means Ollama answers instead.
+    pub url: String,
+    pub ollama_url: String,
+    pub model: String,
+}
+
+impl Default for Helper {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            url: String::new(),
+            ollama_url: "http://127.0.0.1:11434".into(),
+            model: "qwen3.5:9b".into(),
+        }
     }
 }
 

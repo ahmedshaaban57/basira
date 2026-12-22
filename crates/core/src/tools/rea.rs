@@ -277,20 +277,155 @@ pub fn inspect_desktop_application(folder: &Path, config: &Config) -> ToolReport
 pub fn compare_artifacts(left: &Path, right: &Path, config: &Config) -> ToolReport {
     let side = |path: &Path| json!({ "kind": "path", "path": absolute(path) });
     let input = json!({ "left": side(left), "right": side(right) });
-    with_input("rea_compare", "compare-artifacts", &input, config, |_| {
-        "REA compared the two.".to_owned()
-    })
+    with_input(
+        "rea_compare",
+        "compare-artifacts",
+        &input,
+        &[],
+        config,
+        |_| "REA compared the two.".to_owned(),
+    )
 }
 
-/// `input` is REA's own workflow JSON for this command.
-pub fn trace_application_feature(input: &Value, config: &Config) -> ToolReport {
+/// `input` is REA's own workflow JSON for this command. `bundle` holds an
+/// earlier answer that the input points to.
+pub fn trace_application_feature(
+    input: &Value,
+    bundle: Option<&Path>,
+    config: &Config,
+) -> ToolReport {
+    let extra = bundle.map_or_else(Vec::new, |b| args(&[&"--evidence-bundle", &b]));
     with_input(
         "rea_trace",
         "trace-application-feature",
         input,
+        &extra,
         config,
         |_| "REA traced the feature.".to_owned(),
     )
+}
+
+/// Reads all web code of an app and saves what REA learned in `bundle`.
+fn analyze_web_app(app: &Path, bundle: &Path, config: &Config) -> ToolReport {
+    let app = absolute(app);
+    let format = if app.is_dir() { "directory" } else { "asar" };
+    let args = args(&[
+        &"analyze-javascript-application",
+        &app,
+        &"--artifact-format",
+        &format,
+        // Signing after packing changes files, which is normal. Nothing runs.
+        &"--integrity-policy",
+        &"record-and-continue",
+        &"--semantic-analysis",
+        &"structure-only",
+        &"--detail",
+        &"summary",
+        &"--evidence_output",
+        &bundle,
+    ]);
+    call("rea_trace", config, true, &args, |_| {
+        "REA read the app's code.".to_owned()
+    })
+}
+
+/// Looks for words in the names an app's web code gives its messages, modules
+/// and functions.
+pub fn find_feature(app: &Path, words: &[String], cache: &Path, config: &Config) -> ToolReport {
+    let bundle = cache.join("rea-app.json");
+    let id_file = cache.join("rea-app.id");
+    let known = std::fs::read_to_string(&id_file)
+        .ok()
+        .filter(|_| bundle.is_file());
+    let id = match known {
+        Some(id) => id,
+        None => {
+            // REA never overwrites, so a half-written file must go first.
+            let _ = std::fs::remove_file(&bundle);
+            let report = analyze_web_app(app, &bundle, config);
+            if report.status != Status::Ok {
+                return report;
+            }
+            let id = report
+                .data
+                .as_ref()
+                .and_then(|d| d["summary"]["normalized_result"]["parent_evidence_id"].as_str());
+            let Some(id) = id else {
+                return ToolReport::new(
+                    "rea_trace",
+                    Status::Failed,
+                    "REA's answer has a new layout that Basira doesn't know yet.",
+                );
+            };
+            let _ = std::fs::write(&id_file, id);
+            id.to_owned()
+        }
+    };
+    const KINDS: [&str; 4] = ["channel", "module", "api", "route"];
+    let questions: Vec<Value> = words
+        .iter()
+        .flat_map(|word| {
+            KINDS.map(|kind| {
+                json!({
+                    "seed": { "kind": kind, "value": word, "match": "contains" },
+                    "application": { "kind": "retained-evidence", "evidence_id": id },
+                })
+            })
+        })
+        .collect();
+    let mut answers = Vec::new();
+    // Each question starts a Node process, so only four at a time.
+    for group in questions.chunks(4) {
+        std::thread::scope(|scope| {
+            let running: Vec<_> = group
+                .iter()
+                .map(|q| scope.spawn(|| trace_application_feature(q, Some(&bundle), config)))
+                .collect();
+            answers.extend(running.into_iter().filter_map(|t| t.join().ok()));
+        });
+    }
+    let Some(good) = answers.iter().position(|a| a.status == Status::Ok) else {
+        return answers.into_iter().next().unwrap_or_else(|| {
+            ToolReport::new("rea_trace", Status::Failed, "There is no word to look for.")
+        });
+    };
+    // REA also follows connections, and large libraries bring many of those.
+    let has_word = |name: &Value| {
+        let name = name.as_str().unwrap_or_default().to_lowercase();
+        words.iter().any(|w| name.contains(&w.to_lowercase()))
+    };
+    let mut places: Vec<Value> = Vec::new();
+    for answer in &answers {
+        let data = answer.data.as_ref();
+        let nodes = data.and_then(|d| d["normalized_result"]["graph"]["nodes"].as_array());
+        for node in nodes.into_iter().flatten() {
+            let seen = &node["observations"][0];
+            let at = &seen["evidence"]["location"]["value"];
+            let place = json!({
+                "kind": node["kind"],
+                "name": seen["label"],
+                "place": at["source"],
+                "line": at["start"]["line"],
+                "direct": has_word(&seen["label"]),
+            });
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+    }
+    places.sort_by_key(|p| p["direct"] != true);
+    let direct = places.iter().filter(|p| p["direct"] == true).count();
+    let message = match direct {
+        0 => {
+            "REA found nothing with these words. The feature can still be there under another name."
+                .to_owned()
+        }
+        n => format!("REA found {} with these words.", plural(n, "place")),
+    };
+    let mut report = answers.swap_remove(good);
+    report.message = message;
+    report.data = Some(json!({ "words": words, "places": places }));
+    report
 }
 
 pub fn guided_workflows(config: &Config) -> ToolReport {
@@ -308,6 +443,7 @@ fn with_input(
     tool: &str,
     command: &str,
     input: &Value,
+    extra: &[OsString],
     config: &Config,
     summarize: impl Fn(&Value) -> String,
 ) -> ToolReport {
@@ -318,7 +454,11 @@ fn with_input(
         Ok((folder, path))
     };
     match write() {
-        Ok((_folder, path)) => call(tool, config, true, &args(&[&command, &path]), summarize),
+        Ok((_folder, path)) => {
+            let mut args = args(&[&command, &path]);
+            args.extend_from_slice(extra);
+            call(tool, config, true, &args, summarize)
+        }
         Err(error) => ToolReport::new(
             tool,
             Status::Failed,

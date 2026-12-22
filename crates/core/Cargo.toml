@@ -16,6 +16,7 @@ default = []
 lief = ["dep:lief"]
 
 [dependencies]
+aho-corasick.workspace = true
 goblin.workspace = true
 infer.workspace = true
 lief = { workspace = true, optional = true }

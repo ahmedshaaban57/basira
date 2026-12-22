@@ -4,11 +4,17 @@ import { clean, toolName, toolStatus } from './words'
 
 export function Tabs(props: { tabs: { name: string; body: () => ReactNode }[] }) {
   const [active, setActive] = useState(0)
+  // Tabs that were opened stay alive, so a slow answer isn't lost on the way.
+  const [opened, setOpened] = useState<number[]>([0])
+  const show = (i: number) => {
+    setActive(i)
+    setOpened((all) => (all.includes(i) ? all : [...all, i]))
+  }
   const move = (e: KeyboardEvent) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!step) return
     const next = (active + step + props.tabs.length) % props.tabs.length
-    setActive(next)
+    show(next)
     document.getElementById(`tab-${next}`)?.focus()
   }
   return (
@@ -21,15 +27,20 @@ export function Tabs(props: { tabs: { name: string; body: () => ReactNode }[] })
             role="tab"
             aria-selected={i === active}
             tabIndex={i === active ? 0 : -1}
-            onClick={() => setActive(i)}
+            onClick={() => show(i)}
           >
             {t.name}
           </button>
         ))}
       </div>
-      <div role="tabpanel" aria-labelledby={`tab-${active}`} className="panel">
-        {props.tabs[active].body()}
-      </div>
+      {props.tabs.map(
+        (t, i) =>
+          opened.includes(i) && (
+            <div key={t.name} role="tabpanel" aria-labelledby={`tab-${i}`} className="panel" hidden={i !== active}>
+              {t.body()}
+            </div>
+          ),
+      )}
     </>
   )
 }
@@ -86,8 +97,4 @@ export function RawTool(props: { tool?: ToolReport; id: string; missing: string 
       )}
     </>
   )
-}
-
-export function Later(props: { what: string }) {
-  return <p className="empty">{props.what} This tab gets built in phase 6.</p>
 }

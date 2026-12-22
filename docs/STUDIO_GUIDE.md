@@ -1,0 +1,125 @@
+# Basira Studio guide
+
+What each part of the app does and how to use it. No coding needed.
+
+Basira only reads files. It never runs, opens or loads what you study.
+
+## Start
+
+Open the app from the Basira folder:
+
+```powershell
+.\target\release\basira-studio.exe
+```
+
+Add something to study in one of these ways:
+
+- **Drop** a file or a folder on the box at the top.
+- **Browse files** or **Browse folders**.
+- **Paste a link**: Basira first asks the site for the size. Nothing is downloaded until you press Download.
+- **Type a name**: looks in winget, npm, PyPI, crates.io, NuGet or GitHub releases. Again, you see the size first.
+
+To study an installed app, add its **folder**, not its shortcut. Many apps are in
+`C:\Program Files` or `C:\Users\<you>\AppData\Local\Programs`. A setup file only
+shows you the installer, because the app inside it is still packed.
+
+Each thing you add is a **case** in the list on the left. The colour and the
+number show how much it deserves a closer look. Click × to remove a case. Your
+original stays where it is.
+
+**Scan again** repeats the scan. **Deep scan** also runs the slow tools (REA with
+Ghidra, FLOSS, Kuna) and can take many minutes.
+
+## Tabs for a file
+
+| Tab | What it shows | How to use it |
+|---|---|---|
+| Overview | The score, the reason for every point, and the fingerprints | Read this first. A low score is not proof that a file is safe |
+| Made with | The compiler, packer or installer, and what the file says about itself | Look for "packed": it hides what a file does |
+| Structure | The parts of the program and the Windows functions it borrows | Open "Network" or "Other programs" to see what it could do |
+| Strings | Readable text inside the file | Choose "Links" or "Commands", or search |
+| Rules & capabilities | YARA matches and what capa recognised, grouped by ATT&CK | Look up a technique number such as T1012 on attack.mitre.org |
+| Code | The full answers of REA, Kuna and FLOSS | For experts and AI helpers |
+
+## Tabs for a folder
+
+| Tab | What it shows | How to use it |
+|---|---|---|
+| Folder map | What the app runs on, and where its own logic probably is | Start with the files listed under "own logic" |
+| Programs | Every program in the folder, highest score first | Drop a single one into Basira to study it in full |
+| Code | REA's overview of the app, after a deep scan | For experts and AI helpers |
+
+## Feature finder
+
+Shows which features an app has, such as auto-update, a tray icon or login with
+Google. Open a feature to see the clues, the file they are in, and open tools to
+build the same thing yourself.
+
+- **Seen** means there is a direct clue, such as a library or a function call.
+- **Guessed** means only some text points to it. Check before you believe it.
+- "No clue" doesn't prove that a feature is missing. Packed code hides it.
+
+**Search for anything** looks for your own words in names, libraries, functions
+and text. Short words such as `sync` or `tray` work best.
+
+**Ask REA** finds where a feature is in the code. It only works for apps made of
+web code, such as Electron apps, and only when REA is installed. Its first look
+at an app can take several minutes. After that, each question needs seconds. You
+can use the other tabs meanwhile. REA only finds parts that still have a readable
+name, so "nothing" doesn't prove much.
+
+**Make my own copy** saves the list of features as `features.toml` beside your
+settings. Edit it in Notepad to add features; its first lines explain how. To go
+back to Basira's own list, delete that file.
+
+## Compare
+
+Pick a second case. Basira shows both side by side: size, signing, score, what
+they are built on, features, and which libraries they share. It suits two similar
+apps, or two versions of one app.
+
+**Save the comparison** writes `compare.md` and `compare.json`. **Ask REA to
+compare** adds REA's own view.
+
+## Report
+
+**Save report and blueprint** asks for a folder and makes a new folder in it:
+
+| File | What it is |
+|---|---|
+| `report.md` | The findings, for people |
+| `report.json` | The same in full, for programs |
+| `blueprint.md` | The App Blueprint: how the app is built, its libraries and licences, its parts and features, what is still unknown, and a prompt for an AI |
+| `blueprint.json` | The same for programs |
+
+Saving the same case in the same place again replaces these files.
+
+**Prompt for an AI** is text for an AI helper. It asks for a plan for your own
+new app with open libraries, and tells the AI not to copy the studied app and not
+to invent what is unknown. Licences marked "usually" are only the normal licence
+of that library, so check them before you use it.
+
+**Ask your own AI** is off until you switch it on in Settings. It sends the text in the
+box, which you can change, and never a file. Without an address for Helper, the
+model in Ollama on this computer answers. An AI can be wrong, so check its answer
+against the other tabs.
+
+**Send to another app** (files only) puts the report in `%LOCALAPPDATA%\Basira\outbox\other-app`.
+Nothing in the other app changes.
+
+## Settings
+
+- **YARA rule folders**: more rules recognise more files. The first scan after a start is slower with many rules.
+- **Internet**: the size that needs a second yes, and the keys for VirusTotal and MalwareBazaar. They get a file's SHA-256 only.
+- **Ask your own AI**: the switch, the addresses and the model.
+- **Outside tools**: which tools Basira found. All of them are optional.
+
+## When something goes wrong
+
+| You see | Do this |
+|---|---|
+| "your antivirus blocked it" | Leave it. Basira doesn't work around your antivirus |
+| "Too slow" beside a tool | Raise the time limit in Settings, then scan again |
+| "This folder is no longer there" | The app was moved or removed. Add its new folder |
+| "Is it running?" after Ask your own AI | Start Ollama or Helper, then ask again |
+| "Basira was closed before this scan finished" | Press Scan again |

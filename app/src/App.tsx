@@ -129,6 +129,7 @@ export function App() {
               <CaseView
                 key={current.id}
                 current={current}
+                cases={cases}
                 details={details?.case.id === current.id ? details : null}
                 onRescan={rescan}
               />
@@ -148,10 +149,11 @@ export function App() {
 
 function CaseView(props: {
   current: Case
+  cases: Case[]
   details: Details | null
   onRescan: (deep: boolean) => void
 }) {
-  const { current, details, onRescan } = props
+  const { current, cases, details, onRescan } = props
   const busy = current.status === 'queued' || current.status === 'running'
   return (
     <>
@@ -201,9 +203,11 @@ function CaseView(props: {
           {clean(current.error)}
         </p>
       )}
-      {details?.report && <FileView report={details.report} busy={busy} deep={current.deep} />}
+      {details?.report && (
+        <FileView report={details.report} busy={busy} deep={current.deep} current={current} cases={cases} />
+      )}
       {details?.folder && current.revision > 0 && (
-        <FolderView report={details.folder} busy={busy} deep={current.deep} />
+        <FolderView report={details.folder} busy={busy} deep={current.deep} current={current} cases={cases} />
       )}
     </>
   )

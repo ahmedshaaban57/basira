@@ -31,6 +31,16 @@ key = ''
 enabled = false
 key = ''
 
+# The "Ask Helper" button in Basira Studio. It sends a short text about a case,
+# which you see first, and never a file.
+[helper]
+enabled = false
+# Where your Helper takes questions. Basira sends it {"message": "..."}.
+# Empty means that Ollama on this computer answers instead.
+url = ''
+ollama_url = 'http://127.0.0.1:11434'
+model = 'qwen3.5:9b'
+
 # Without a path here, Basira looks on PATH and then in C:\Tools.
 # The exceptions are capa-rs and Kuna, which only run when they are named here.
 [tools]

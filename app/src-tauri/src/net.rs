@@ -60,12 +60,6 @@ pub struct Net {
 
 impl Net {
     pub fn new(allow_http: bool) -> Result<Self> {
-        // Fails only when it is already installed.
-        // ring is marked old only because it lacks post-quantum key exchange. Its
-        // replacement needs extra build tools, and TLS stays safe with ring.
-        #[allow(deprecated)]
-        let provider = rustls::crypto::ring::default_provider();
-        let _ = provider.install_default();
         let policy = redirect::Policy::custom(move |attempt| {
             let from_private = attempt.previous().first().is_some_and(is_private);
             if attempt.previous().len() > 10 {
@@ -78,13 +72,37 @@ impl Net {
                 attempt.follow()
             }
         });
-        let client = Client::builder()
+        Self::build(allow_http, policy, Duration::from_secs(30), false)
+    }
+
+    /// For a helper that thinks for a while. It never follows redirects, so the
+    /// text goes only where the settings say.
+    pub fn chat(allow_http: bool, direct: bool) -> Result<Self> {
+        let patience = Duration::from_secs(600);
+        Self::build(allow_http, redirect::Policy::none(), patience, direct)
+    }
+
+    fn build(
+        allow_http: bool,
+        policy: redirect::Policy,
+        patience: Duration,
+        direct: bool,
+    ) -> Result<Self> {
+        // Fails only when it is already installed.
+        // ring is marked old only because it lacks post-quantum key exchange. Its
+        // replacement needs extra build tools, and TLS stays safe with ring.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
+        let mut client = Client::builder()
             .user_agent("basira-studio")
             .redirect(policy)
             .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| e.to_string())?;
+            .read_timeout(patience);
+        if direct {
+            client = client.no_proxy();
+        }
+        let client = client.build().map_err(|e| e.to_string())?;
         Ok(Self { client, allow_http })
     }
 
@@ -224,6 +242,15 @@ impl Net {
             request = request.header(*name, *value);
         }
         self.read(request.send().await.map_err(explain)?).await
+    }
+
+    pub async fn post_json(
+        &self,
+        url: Url,
+        body: &serde_json::Value,
+    ) -> Result<Option<serde_json::Value>> {
+        let answer = self.client.post(url).json(body).send().await;
+        self.read(answer.map_err(explain)?).await
     }
 
     /// `None` means the site doesn't know it.

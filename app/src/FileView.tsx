@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { api, type Config, type LookupService, type Report, type Section, type Structure } from './api'
-import { Later, RawTool, Tabs, Tool } from './Tabs'
+import { type StudyProps, studyTabs } from './Study'
+import { RawTool, Tabs, Tool } from './Tabs'
 import {
   clean,
   count,
@@ -15,7 +16,7 @@ import {
   tactics,
 } from './words'
 
-export function FileView(props: { report: Report; busy: boolean; deep: boolean }) {
+export function FileView(props: { report: Report; busy: boolean; deep: boolean } & StudyProps) {
   const { report } = props
   return (
     <Tabs
@@ -26,9 +27,7 @@ export function FileView(props: { report: Report; busy: boolean; deep: boolean }
         { name: 'Strings', body: () => <Strings report={report} /> },
         { name: 'Rules & capabilities', body: () => <Rules {...props} /> },
         { name: 'Code', body: () => <Code {...props} /> },
-        { name: 'Feature finder', body: () => <Later what="It will show how an app does things like auto-update." /> },
-        { name: 'Compare', body: () => <Later what="It will put two cases side by side." /> },
-        { name: 'Report', body: () => <Later what="It will save the findings as a file you can share." /> },
+        ...studyTabs(props),
       ]}
     />
   )

@@ -44,6 +44,9 @@
 * {
   box-sizing: border-box;
 }
+[hidden] {
+  display: none !important;
+}
 body {
   margin: 0;
   background: var(--page);
@@ -73,7 +76,8 @@ ol {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
   background: var(--panel);
@@ -340,6 +344,59 @@ dd,
   align-self: flex-start;
 }
 
+.panel section > button,
+.panel details > button {
+  align-self: flex-start;
+}
+.panel details > button,
+.panel details > p {
+  margin-top: 6px;
+}
+.wide {
+  flex: 1;
+  min-width: 220px;
+}
+.sure {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.sure.seen {
+  color: var(--low);
+}
+.sure.guessed {
+  color: var(--medium);
+}
+/* Long names must not push a table off the page. */
+.hits,
+.versus {
+  table-layout: fixed;
+}
+.hits td:first-child {
+  width: 130px;
+}
+.hits td:last-child {
+  width: 30%;
+}
+.versus th:first-child {
+  width: 26%;
+}
+.versus td {
+  overflow-wrap: anywhere;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+textarea {
+  resize: vertical;
+}
+pre.wrap {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .reasons {
   list-style: none;
   padding: 0;
@@ -472,10 +529,6 @@ details > ul {
   width: 100%;
   padding-top: 12px;
   border-top: 1px solid var(--line);
-}
-.online .wide {
-  flex: 1;
-  min-width: 220px;
 }
 .online [role='alert'] {
   color: var(--high);

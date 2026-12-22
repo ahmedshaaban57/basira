@@ -1,0 +1,788 @@
+//! Looks through the parts of an app for clues, libraries and places it uses.
+
+use super::features::Definition;
+use super::sources::{Kind, Source};
+use super::{Evidence, Library, Part, Parts};
+use crate::report::StringKind;
+use crate::{strings, structure};
+use aho_corasick::AhoCorasick;
+use regex::Regex;
+use regex::bytes::Regex as Bytes;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::LazyLock;
+
+/// Most parts of one kind to keep.
+const MAX_PARTS: usize = 150;
+const MAX_LIBRARIES: usize = 1000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Where {
+    /// Web code only.
+    Code,
+    /// A name inside a .NET program.
+    Dotnet,
+    /// A Windows function named in a program's text, which may call it later.
+    Import,
+    Anywhere,
+}
+
+struct Clue<'a> {
+    feature: usize,
+    place: Where,
+    text: &'a str,
+}
+
+/// Everything one or more sources gave.
+#[derive(Default)]
+pub struct Found {
+    pub evidence: Vec<(usize, Evidence)>,
+    pub libraries: BTreeMap<(String, Option<String>), Library>,
+    pub parts: Parts,
+}
+
+impl Found {
+    pub fn merge(&mut self, other: Self) {
+        self.evidence.extend(other.evidence);
+        for library in other.libraries.into_values() {
+            self.library(library);
+        }
+        let Parts {
+            screens,
+            services,
+            tasks,
+            files,
+            registry,
+            endpoints,
+            formats,
+        } = other.parts;
+        let mine = &mut self.parts;
+        for (to, from) in [
+            (&mut mine.screens, screens),
+            (&mut mine.services, services),
+            (&mut mine.tasks, tasks),
+            (&mut mine.files, files),
+            (&mut mine.registry, registry),
+            (&mut mine.endpoints, endpoints),
+            (&mut mine.formats, formats),
+        ] {
+            from.into_iter().for_each(|part| add(to, part));
+        }
+    }
+
+    pub fn library(&mut self, library: Library) {
+        let name = library.name.trim().to_lowercase();
+        if name.is_empty() || name.len() > 200 || self.libraries.len() >= MAX_LIBRARIES {
+            return;
+        }
+        let library = Library {
+            version: library.version.as_deref().and_then(tidy_version),
+            ..library
+        };
+        let key = (name, library.version.clone());
+        let known = self.libraries.entry(key).or_insert_with(|| library.clone());
+        known.license = known.license.take().or(library.license);
+    }
+}
+
+/// The version alone. Some files put other words there, or a folder.
+fn tidy_version(text: &str) -> Option<String> {
+    let first = text.split_whitespace().next()?;
+    let number = first.trim_start_matches(['v', '^', '~', '>', '<', '=']);
+    number
+        .starts_with(|c: char| c.is_ascii_digit())
+        .then(|| first.to_owned())
+}
+
+pub fn add(list: &mut Vec<Part>, part: Part) {
+    if list.len() < MAX_PARTS && !list.iter().any(|p| p.name.eq_ignore_ascii_case(&part.name)) {
+        list.push(part);
+    }
+}
+
+pub struct Finder<'a> {
+    definitions: &'a [Definition],
+    clues: Vec<Clue<'a>>,
+    /// Which clue each pattern belongs to.
+    patterns: Vec<usize>,
+    matcher: AhoCorasick,
+}
+
+pub fn wide(text: &str) -> Vec<u8> {
+    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+impl<'a> Finder<'a> {
+    pub fn new(definitions: &'a [Definition]) -> Result<Self, aho_corasick::BuildError> {
+        let mut clues = Vec::new();
+        for (feature, d) in definitions.iter().enumerate() {
+            for (place, list) in [
+                (Where::Code, &d.code),
+                (Where::Dotnet, &d.dotnet),
+                (Where::Import, &d.imports),
+                (Where::Anywhere, &d.strings),
+            ] {
+                clues.extend(list.iter().map(|text| Clue {
+                    feature,
+                    place,
+                    text,
+                }));
+            }
+        }
+        let (mut patterns, mut texts) = (Vec::new(), Vec::new());
+        for (index, clue) in clues.iter().enumerate() {
+            patterns.push(index);
+            texts.push(clue.text.as_bytes().to_vec());
+            if clue.place == Where::Anywhere {
+                patterns.push(index);
+                texts.push(wide(clue.text));
+            }
+        }
+        let matcher = AhoCorasick::builder()
+            .ascii_case_insensitive(true)
+            .build(texts)?;
+        Ok(Self {
+            definitions,
+            clues,
+            patterns,
+            matcher,
+        })
+    }
+
+    pub fn look(&self, source: &Source) -> Found {
+        let mut found = Found::default();
+        match source.kind {
+            Kind::Runtime => electron_version(source, &mut found),
+            Kind::Data => data_file(source.name, source.data, &mut found),
+            Kind::Web => {
+                for (name, start, end) in &source.inner {
+                    let place = format!("{}/{name}", source.name);
+                    data_file(&place, &source.data[*start..*end], &mut found);
+                    if is_page(name) && !name.contains("node_modules/") {
+                        add(&mut found.parts.screens, Part::seen(name, &place));
+                    }
+                    self.file_name(&place, &mut found);
+                }
+                if source.inner.is_empty() && is_page(source.name) {
+                    let page = Part::seen(source.name, source.name);
+                    add(&mut found.parts.screens, page);
+                }
+                self.text(source, &mut found);
+                web_code(source, &mut found);
+            }
+            Kind::Program { .. } => {
+                self.text(source, &mut found);
+                self.program(source, &mut found);
+            }
+        }
+        found
+    }
+
+    /// Clues of the kind `files`.
+    pub fn file_name(&self, path: &str, found: &mut Found) {
+        let lower = format!("/{}", path.to_lowercase());
+        // Every Electron app has Chromium's own language files.
+        if lower.ends_with(".pak") || lower.contains("node_modules/") {
+            return;
+        }
+        for (feature, d) in self.definitions.iter().enumerate() {
+            for clue in &d.files {
+                let clue = clue.to_lowercase();
+                let fits = if clue.ends_with('/') {
+                    lower.contains(&clue)
+                } else {
+                    lower.ends_with(&clue)
+                };
+                if fits {
+                    found
+                        .evidence
+                        .push((feature, Evidence::strong("file", path, path)));
+                }
+            }
+        }
+    }
+
+    fn text(&self, source: &Source, found: &mut Found) {
+        let data = source.data;
+        // The list of file names at the start of an archive is not code.
+        let first = source.inner.first().map_or(0, |f| f.1);
+        let mut done = vec![false; self.clues.len()];
+        for hit in self.matcher.find_overlapping_iter(data) {
+            let index = self.patterns[hit.pattern().as_usize()];
+            let clue = &self.clues[index];
+            if done[index] || hit.start() < first {
+                continue;
+            }
+            let whole = |function| is_whole_word(data, hit.start(), hit.end(), function);
+            let (fits, kind, strong) = match (clue.place, source.kind) {
+                (Where::Anywhere, _) => (true, "text", false),
+                (Where::Code, Kind::Web) => (true, "code", true),
+                (Where::Dotnet, Kind::Program { dotnet: true }) => (whole(false), "dotnet", true),
+                (Where::Import, Kind::Program { .. }) => (whole(true), "text", false),
+                _ => (false, "", false),
+            };
+            if !fits {
+                continue;
+            }
+            let place = source.name_at(hit.start());
+            // What a bundled library could do says little about the app.
+            if place.contains("node_modules/") {
+                continue;
+            }
+            done[index] = true;
+            let evidence = Evidence {
+                strong,
+                ..Evidence::strong(kind, clue.text, &place)
+            };
+            found.evidence.push((clue.feature, evidence));
+        }
+    }
+
+    fn program(&self, source: &Source, found: &mut Found) {
+        let (name, data) = (source.name, source.data);
+        if let Some(structure) = structure::parse(data) {
+            for import in structure.imports.groups.values().flatten() {
+                let function = import.rsplit('!').next().unwrap_or(import);
+                for (feature, d) in self.definitions.iter().enumerate() {
+                    if d.imports.iter().any(|clue| same_function(function, clue)) {
+                        found
+                            .evidence
+                            .push((feature, Evidence::strong("import", function, name)));
+                    }
+                }
+                if function.starts_with("StartServiceCtrlDispatcher") {
+                    let text = format!("{name} can run as a Windows service");
+                    add(&mut found.parts.services, Part::seen(&text, name));
+                }
+            }
+            for (kind, count) in &structure.resources.by_type {
+                for (feature, d) in self.definitions.iter().enumerate() {
+                    if d.resources
+                        .iter()
+                        .any(|clue| clue.eq_ignore_ascii_case(kind))
+                    {
+                        found
+                            .evidence
+                            .push((feature, Evidence::strong("resource", kind, name)));
+                    }
+                }
+                if kind == "dialog" {
+                    let text = format!("{count} built-in dialog window(s) in {name}");
+                    add(&mut found.parts.screens, Part::seen(&text, name));
+                }
+            }
+        }
+        compiled_libraries(source, found);
+        for item in &strings::extract(data, 5, 20_000).items {
+            program_text(item.kind, &item.text, name, &mut found.parts);
+        }
+    }
+}
+
+fn is_page(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".html") || name.ends_with(".htm")
+}
+
+fn is_letter(b: Option<&u8>) -> bool {
+    b.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+}
+
+fn is_whole_word(data: &[u8], start: usize, end: usize, function: bool) -> bool {
+    if start > 0 && is_letter(data.get(start - 1)) {
+        return false;
+    }
+    let after = data.get(end);
+    !is_letter(after)
+        || (function && matches!(after, Some(b'A' | b'W')) && !is_letter(data.get(end + 1)))
+}
+
+/// Windows has two forms of many functions: one ends with A, the other with W.
+pub fn same_function(function: &str, clue: &str) -> bool {
+    function.eq_ignore_ascii_case(clue)
+        || function
+            .strip_suffix(['A', 'W'])
+            .is_some_and(|f| f.eq_ignore_ascii_case(clue))
+}
+
+fn pattern(text: &str) -> Bytes {
+    Bytes::new(text).expect("built-in pattern is valid")
+}
+
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn electron_version(source: &Source, found: &mut Found) {
+    static VERSION: LazyLock<Bytes> =
+        LazyLock::new(|| pattern(r"(?-u)\b(Electron|Chrome)/(\d+\.\d+[0-9.]*)"));
+    for hit in VERSION.captures_iter(source.data) {
+        let (name, license) = match &hit[1] {
+            b"Electron" => ("Electron", "MIT"),
+            _ => ("Chromium", "BSD-3-Clause and others"),
+        };
+        found.library(Library {
+            name: name.into(),
+            version: Some(lossy(&hit[2])),
+            license: Some(license.into()),
+            kind: "App framework".into(),
+            place: source.name.to_owned(),
+        });
+    }
+}
+
+/// Lists of packages: npm, .NET, Python and Android.
+fn data_file(path: &str, data: &[u8], found: &mut Found) {
+    let lower = path.to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    let mut put = |name: &str, version: Option<&str>, license: Option<String>, kind: &str| {
+        found.library(Library {
+            name: name.to_owned(),
+            version: version
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty()),
+            license: license.filter(|l| !l.trim().is_empty()),
+            kind: kind.to_owned(),
+            place: path.to_owned(),
+        });
+    };
+    if name == "package.json" {
+        let Ok(package) = serde_json::from_slice::<Value>(data) else {
+            return;
+        };
+        if let Some((_, inside)) = path.rsplit_once("node_modules/") {
+            // Only the package itself, not examples inside it.
+            let depth = if inside.starts_with('@') { 2 } else { 1 };
+            if inside.matches('/').count() == depth
+                && let Some(name) = package["name"].as_str()
+            {
+                let license = npm_license(&package);
+                put(name, package["version"].as_str(), license, "npm package");
+            }
+            return;
+        }
+        for (name, version) in package["dependencies"].as_object().into_iter().flatten() {
+            put(name, version.as_str(), None, "npm package");
+        }
+    } else if name.ends_with(".deps.json") {
+        let Ok(list) = serde_json::from_slice::<Value>(data) else {
+            return;
+        };
+        for (id, entry) in list["libraries"].as_object().into_iter().flatten() {
+            if entry["type"] == "package"
+                && let Some((name, version)) = id.split_once('/')
+            {
+                put(name, Some(version), None, ".NET package");
+            }
+        }
+    } else if name == "metadata" {
+        let text = String::from_utf8_lossy(data);
+        // The headers end at the first empty line.
+        let headers: Vec<(&str, &str)> = text
+            .lines()
+            .take_while(|l| !l.trim().is_empty())
+            .filter_map(|l| l.split_once(": "))
+            .collect();
+        let get = |key: &str| headers.iter().find(|h| h.0 == key).map(|h| h.1);
+        let license = get("License-Expression")
+            .or(get("License"))
+            .filter(|l| l.len() < 80)
+            .or_else(|| {
+                let class = headers.iter().find(|h| h.1.starts_with("License ::"))?.1;
+                class.rsplit(":: ").next()
+            });
+        if let Some(name) = get("Name") {
+            let license = license.map(str::to_owned);
+            put(name, get("Version"), license, "Python package");
+        }
+    } else if let Some(id) = name.strip_suffix(".version") {
+        let version = String::from_utf8_lossy(data);
+        let id = id.replacen('_', ":", 1);
+        put(&id, version.lines().next(), None, "Android library");
+    }
+}
+
+fn npm_license(package: &Value) -> Option<String> {
+    let license = &package["license"];
+    let text = license
+        .as_str()
+        .or(license["type"].as_str())
+        .or(package["licenses"][0]["type"].as_str())?;
+    Some(match text {
+        // npm's word for "nobody else may use this".
+        "UNLICENSED" => "closed source (UNLICENSED)".to_owned(),
+        text => text.to_owned(),
+    })
+}
+
+/// Names that compilers leave inside a finished program.
+fn compiled_libraries(source: &Source, found: &mut Found) {
+    static CRATE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?-u)(?:index\.crates\.io|github\.com)-[0-9a-f]{16}[/\\]([A-Za-z0-9_-]{1,64}?)-(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)[/\\]",
+        )
+    });
+    static GO: LazyLock<Bytes> =
+        LazyLock::new(|| pattern(r"(?-u)\ndep\t([^\t\n]{3,200})\t(v[^\t\n]{2,80})"));
+    /// Packages every Android developer knows, by the names of their code.
+    const ANDROID: [(&str, &str, &str); 12] = [
+        ("Lokhttp3/", "OkHttp", "Apache-2.0"),
+        ("Lretrofit2/", "Retrofit", "Apache-2.0"),
+        ("Lcom/google/firebase/", "Firebase", "Apache-2.0"),
+        (
+            "Lcom/google/firebase/analytics/",
+            "firebase-analytics",
+            "closed source",
+        ),
+        (
+            "Lcom/google/android/gms/",
+            "Google Play services",
+            "closed source",
+        ),
+        ("Lcom/facebook/react/", "React Native", "MIT"),
+        ("Lio/flutter/", "Flutter", "BSD-3-Clause"),
+        ("Lkotlin/", "Kotlin", "Apache-2.0"),
+        ("Landroidx/compose/", "Jetpack Compose", "Apache-2.0"),
+        ("Landroidx/room/", "Room (SQLite)", "Apache-2.0"),
+        ("Lcom/bumptech/glide/", "Glide", "BSD and others"),
+        ("Lio/realm/", "realm", "Apache-2.0"),
+    ];
+    for (rule, kind) in [(&*CRATE, "Rust crate"), (&*GO, "Go module")] {
+        for hit in rule.captures_iter(source.data) {
+            found.library(Library {
+                name: lossy(&hit[1]),
+                version: Some(lossy(&hit[2])),
+                license: None,
+                kind: kind.into(),
+                place: source.name.to_owned(),
+            });
+        }
+    }
+    if source.name.ends_with(".dex") {
+        for (code, name, license) in ANDROID {
+            if memchr::memmem::find(source.data, code.as_bytes()).is_some() {
+                found.library(Library {
+                    name: name.into(),
+                    version: None,
+                    license: Some(format!("usually {license}")),
+                    kind: "Android library".into(),
+                    place: source.name.to_owned(),
+                });
+            }
+        }
+    }
+}
+
+/// The website in an address, unless nearly every program names it.
+fn host(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let host = rest.split(['/', '?', '#', '"', '\'', ' ', '\\']).next()?;
+    let host = host.rsplit('@').next()?.trim_end_matches(['.', ',', ')']);
+    let bare = host.split(':').next()?;
+    let is_name = bare
+        .rsplit_once('.')
+        .is_some_and(|(_, end)| end.len() >= 2 || bare.parse::<std::net::Ipv4Addr>().is_ok());
+    let clean = host
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b));
+    let common = strings::is_common_url(&format!("://{bare}"));
+    (clean && !common && (is_name || bare == "localhost")).then(|| host.to_ascii_lowercase())
+}
+
+fn web_code(source: &Source, found: &mut Found) {
+    static URL: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(r"(?-u)\b(?:https?|wss?)://[A-Za-z0-9][A-Za-z0-9.-]{1,252}(?::\d{1,5})?")
+    });
+    // Comments that build tools keep, such as `/*! name v1.2.3 | MIT */`.
+    static BANNER: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?-u)/\*(?:!|\*?\s*@license)[\s*]{0,20}(@?[A-Za-z][A-Za-z0-9@/._-]{1,40})\s+(?:- )?(?:version |v)?(\d+\.\d+(?:\.\d+)?[0-9A-Za-z.-]{0,20})([^\x00]{0,200})",
+        )
+    });
+    static MODULE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(r"(?-u)node_modules/((?:@[a-z0-9][a-z0-9._-]{0,60}/)?[a-z0-9][a-z0-9._-]{0,60})/")
+    });
+    static LICENSE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?-u)\b(MIT|Apache-2\.0|Apache License|BSD(?:-[23]-Clause)?|ISC|MPL-2\.0|LGPL|GPL)\b",
+        )
+    });
+    static EXTENSIONS: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(r#"(?-u)extensions:\s?\[((?:\s?["'][A-Za-z0-9]{1,12}["'],?){1,40})"#)
+    });
+    static FOLDER: LazyLock<Bytes> =
+        LazyLock::new(|| pattern(r#"(?-u)\.getPath\(["']([A-Za-z]{3,20})["']\)"#));
+    static REGISTRY: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(r"(?i-u)\b(?:HKCU|HKLM|HKEY_[A-Z_]{4,30})(?:\\{1,2}[A-Za-z0-9_. -]{1,60}){1,10}")
+    });
+    let first = source.inner.first().map_or(0, |f| f.1);
+    // Text inside other people's packages is not the app's own.
+    let own = |at: usize| -> Option<String> {
+        let place = source.name_at(at);
+        let lower = place.to_ascii_lowercase();
+        let name = lower.rsplit('/').next().unwrap_or(&lower);
+        // Fonts and licence texts name websites of their own makers.
+        let foreign = lower.contains("node_modules/")
+            || name.starts_with("licen")
+            || [".ttf", ".otf", ".woff", ".woff2"]
+                .iter()
+                .any(|end| name.ends_with(end));
+        (at >= first && !foreign).then_some(place)
+    };
+    let mut hosts = HashSet::new();
+    for hit in URL.find_iter(source.data) {
+        let Some(host) = host(&lossy(hit.as_bytes())) else {
+            continue;
+        };
+        if !hosts.contains(&host)
+            && let Some(place) = own(hit.start())
+        {
+            add(&mut found.parts.endpoints, Part::guessed(&host, &place));
+            hosts.insert(host);
+        }
+    }
+    let start = |hit: &regex::bytes::Captures| hit.get(0).map_or(0, |m| m.start());
+    for hit in BANNER.captures_iter(source.data) {
+        const NOISE: [&str; 7] = [
+            "copyright",
+            "license",
+            "licensed",
+            "version",
+            "apache",
+            "the",
+            "mit",
+        ];
+        let name = lossy(&hit[1]);
+        if NOISE.contains(&name.to_ascii_lowercase().as_str()) {
+            continue;
+        }
+        found.library(Library {
+            name: name
+                .trim_end_matches(".js")
+                .trim_end_matches(".min")
+                .to_owned(),
+            version: Some(lossy(&hit[2])),
+            license: LICENSE.find(&hit[3]).map(|m| lossy(m.as_bytes())),
+            kind: "npm package".into(),
+            place: source.name_at(start(&hit)),
+        });
+    }
+    let mut modules = HashSet::new();
+    for hit in MODULE.captures_iter(source.data) {
+        let name = lossy(&hit[1]);
+        if !modules.contains(&name)
+            && let Some(place) = own(start(&hit))
+        {
+            modules.insert(name.clone());
+            found.library(Library {
+                name,
+                version: None,
+                license: None,
+                kind: "npm package".into(),
+                place,
+            });
+        }
+    }
+    for hit in EXTENSIONS.captures_iter(source.data) {
+        let Some(place) = own(start(&hit)) else {
+            continue;
+        };
+        for ending in lossy(&hit[1]).split(',') {
+            let ending = ending.trim().trim_matches(['"', '\'']).to_lowercase();
+            if !ending.is_empty() {
+                let part = Part::seen(&format!(".{ending}"), &place);
+                add(&mut found.parts.formats, part);
+            }
+        }
+    }
+    for hit in FOLDER.captures_iter(source.data) {
+        if let Some(place) = own(start(&hit)) {
+            let name = format!("Electron's \"{}\" folder", lossy(&hit[1]));
+            add(&mut found.parts.files, Part::seen(&name, &place));
+        }
+    }
+    for hit in REGISTRY.find_iter(source.data) {
+        if let Some(place) = own(hit.start()) {
+            let key = lossy(hit.as_bytes()).replace(r"\\", r"\");
+            add(&mut found.parts.registry, Part::guessed(&key, &place));
+        }
+    }
+}
+
+fn program_text(kind: StringKind, text: &str, place: &str, parts: &mut Parts) {
+    static ENDING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\*\.([A-Za-z0-9]{1,8})\b").expect("built-in pattern is valid")
+    });
+    let text = text.trim();
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("schtasks") && lower.contains("create") {
+        add(&mut parts.tasks, Part::guessed(text, place));
+    }
+    match kind {
+        StringKind::Url => {
+            if let Some(host) = host(text) {
+                add(&mut parts.endpoints, Part::guessed(&host, place));
+            }
+        }
+        StringKind::Domain | StringKind::Ip if text.len() < 100 => {
+            if let Some(host) = host(&format!("://{text}")) {
+                add(&mut parts.endpoints, Part::guessed(&host, place));
+            }
+        }
+        StringKind::RegistryKey => add(&mut parts.registry, Part::guessed(text, place)),
+        // Libraries are listed elsewhere, and paths from the computer that
+        // built the program are of no use.
+        StringKind::FilePath
+            if ![".pdb", ".dll", ".c", ".cpp", ".h", ".rs"]
+                .iter()
+                .any(|end| lower.ends_with(end)) =>
+        {
+            add(&mut parts.files, Part::guessed(text, place));
+        }
+        _ => {}
+    }
+    for hit in ENDING.captures_iter(text) {
+        let ending = format!(".{}", hit[1].to_lowercase());
+        add(&mut parts.formats, Part::guessed(&ending, place));
+    }
+}
+
+/// The usual licence of files that many apps ship. Only a hint.
+pub fn known_license(file: &str) -> Option<&'static str> {
+    const KNOWN: [(&str, &str); 32] = [
+        ("avcodec", "LGPL-2.1 or GPL"),
+        ("avformat", "LGPL-2.1 or GPL"),
+        ("ffmpeg", "LGPL-2.1 or GPL"),
+        ("libcrypto", "Apache-2.0"),
+        ("libssl", "Apache-2.0"),
+        ("sqlite3", "public domain"),
+        ("e_sqlite3", "public domain"),
+        ("qt5", "LGPL-3.0 or paid"),
+        ("qt6", "LGPL-3.0 or paid"),
+        ("python3", "PSF-2.0"),
+        ("libegl", "BSD-3-Clause"),
+        ("libglesv2", "BSD-3-Clause"),
+        ("vk_swiftshader", "Apache-2.0"),
+        ("vulkan-1", "Apache-2.0"),
+        ("libcef", "BSD-3-Clause"),
+        ("chrome_elf", "BSD-3-Clause"),
+        ("d3dcompiler", "Microsoft, closed source"),
+        ("dxcompiler", "NCSA"),
+        ("dxil", "Microsoft, closed source"),
+        ("vcruntime", "Microsoft, closed source"),
+        ("msvcp", "Microsoft, closed source"),
+        ("ucrtbase", "Microsoft, closed source"),
+        ("webview2loader", "Microsoft WebView2 SDK licence"),
+        ("libcurl", "curl (like MIT)"),
+        ("zlib", "Zlib"),
+        ("sdl2", "Zlib"),
+        ("opencv", "Apache-2.0"),
+        ("onnxruntime", "MIT"),
+        ("libvlc", "LGPL-2.1"),
+        ("icu", "Unicode-3.0"),
+        ("coreclr", "MIT"),
+        ("system.", "MIT"),
+    ];
+    let file = file.to_ascii_lowercase();
+    KNOWN.iter().find(|k| file.starts_with(k.0)).map(|k| k.1)
+}
+
+/// Whether a library that was found is the one a clue names. Files often have
+/// a version at the end, such as `avcodec-60.dll`.
+pub fn same_library(found: &str, clue: &str) -> bool {
+    let lower = found.to_lowercase();
+    // npm names such as @sentry/electron keep their first part.
+    let found = if lower.starts_with('@') {
+        &lower
+    } else {
+        lower.rsplit(['\\', '/']).next().unwrap_or(&lower)
+    };
+    let file = [".dll", ".so", ".node", ".pyd"]
+        .iter()
+        .find_map(|end| found.strip_suffix(end));
+    let (name, is_file) = (file.unwrap_or(found), file.is_some());
+    let clue = clue.to_lowercase();
+    let fits = |name: &str| {
+        name.strip_prefix(&*clue).is_some_and(|rest| {
+            let version = rest.strip_prefix(['-', '_', '.']).unwrap_or(rest);
+            rest.is_empty() || (is_file && version.starts_with(|c: char| c.is_ascii_digit()))
+        })
+    };
+    fits(name) || (is_file && name.strip_prefix("lib").is_some_and(fits))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_match_with_versions_but_not_by_accident() {
+        for (found, clue) in [
+            ("avcodec-60.dll", "avcodec"),
+            ("libssl-3-x64.dll", "libssl"),
+            ("opencv_world4100.dll", "opencv_world"),
+            ("@sentry/electron", "@sentry/electron"),
+            ("lib/arm64-v8a/libtensorflowlite.so", "tensorflowlite"),
+        ] {
+            assert!(same_library(found, clue), "{found}");
+        }
+        assert!(!same_library("image-size", "image"));
+        assert!(!same_library("zip-stream", "zip"));
+        assert!(same_function("Shell_NotifyIconW", "Shell_NotifyIcon"));
+        assert!(!same_function("PrintWindowEx", "PrintWindow"));
+    }
+
+    #[test]
+    fn package_lists_are_read() {
+        let mut found = Found::default();
+        for (path, data) in [
+            (
+                "node_modules/@a/b/package.json",
+                r#"{"name":"@a/b","version":"1.0.0","license":{"type":"MIT"}}"#,
+            ),
+            ("node_modules/c/test/package.json", r#"{"name":"no"}"#),
+            ("package.json", r#"{"dependencies":{"ws":"^8.1.0"}}"#),
+            (
+                "App.deps.json",
+                r#"{"libraries":{"App/1.0.0":{"type":"project"},"Serilog/4.0.0":{"type":"package"}}}"#,
+            ),
+            (
+                "x.dist-info/METADATA",
+                "Name: requests\nVersion: 2.32\nClassifier: License :: OSI Approved :: Apache Software License\n\nName: no\n",
+            ),
+        ] {
+            data_file(path, data.as_bytes(), &mut found);
+        }
+        let list: Vec<_> = found
+            .libraries
+            .values()
+            .map(|l| {
+                let text = |t: &Option<String>| t.clone().unwrap_or("-".into());
+                format!("{} {} {}", l.name, text(&l.version), text(&l.license))
+            })
+            .collect();
+        assert_eq!(
+            list,
+            [
+                "@a/b 1.0.0 MIT",
+                "requests 2.32 Apache Software License",
+                "Serilog 4.0.0 -",
+                "ws ^8.1.0 -"
+            ]
+        );
+    }
+
+    #[test]
+    fn hosts_leave_out_what_every_program_has() {
+        let is = |url: &str, wanted: &str| assert_eq!(host(url).as_deref(), Some(wanted));
+        is("https://api.Example.com/v1?a=b", "api.example.com");
+        is("ws://127.0.0.1:8080/x", "127.0.0.1:8080");
+        for none in [
+            "http://www.w3.org/2000/svg",
+            "https://x",
+            "https://${host}/a",
+        ] {
+            assert_eq!(host(none), None, "{none}");
+        }
+    }
+}

@@ -170,6 +170,10 @@ static COMMON_URL: LazyLock<Regex> = LazyLock::new(|| {
         .expect("built-in pattern is valid")
 });
 
+pub(crate) fn is_common_url(url: &str) -> bool {
+    COMMON_URL.is_match(url)
+}
+
 /// Returns what the text looks like and how interesting it is (higher comes first).
 fn classify(text: &str) -> (StringKind, u8) {
     for index in PATTERNS.matches(text).iter() {

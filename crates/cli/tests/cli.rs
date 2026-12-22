@@ -101,3 +101,51 @@ fn rules_check_lists_broken_rules() {
             .ends_with("bad.yar")
     );
 }
+
+#[test]
+fn blueprint_and_compare_print_or_save() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, code) in [("one", "autoUpdater.checkForUpdates()"), ("two", "1 + 1")] {
+        let app = dir.path().join(name);
+        fs::create_dir(&app).unwrap();
+        fs::write(app.join("main.js"), code).unwrap();
+        fs::write(app.join("package.json"), r#"{"name":"x","main":"main.js"}"#).unwrap();
+    }
+    let place = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+    let (one, two, out) = (place("one"), place("two"), place("out"));
+
+    let shown = basira(dir.path(), &["blueprint", &one, "--fast"]);
+    assert!(shown.status.success(), "{}", text(&shown.stderr));
+    let shown = text(&shown.stdout);
+    for part in ["Auto-update", "Unknowns", "Prompt for an AI"] {
+        assert!(shown.contains(part), "{part} is missing in:\n{shown}");
+    }
+
+    assert!(
+        basira(dir.path(), &["blueprint", &one, "--fast", "--out", &out])
+            .status
+            .success()
+    );
+    assert!(
+        basira(
+            dir.path(),
+            &["compare", &one, &two, "--fast", "--out", &out]
+        )
+        .status
+        .success()
+    );
+    for name in ["report", "blueprint", "compare"] {
+        assert!(
+            Path::new(&out).join(format!("{name}.md")).is_file(),
+            "{name}"
+        );
+        let json = fs::read(Path::new(&out).join(format!("{name}.json"))).unwrap();
+        let json: Value = serde_json::from_slice(&json).unwrap();
+        assert!(
+            json["schema_version"]
+                .as_str()
+                .unwrap()
+                .starts_with("basira.")
+        );
+    }
+}

@@ -49,6 +49,22 @@ See which tools are installed:
 .\target\release\basira.exe tools
 ```
 
+Study how an app is built. This saves `report` and `blueprint` as `.md` (for
+people and AI helpers) and `.json` (for programs) in the folder after `--out`.
+Give it the app's folder. Without `--out` it prints the blueprint:
+
+```powershell
+.\target\release\basira.exe blueprint "C:\path\to\an app" --fast --out C:\path\to\results
+```
+
+Compare two files or two app folders:
+
+```powershell
+.\target\release\basira.exe compare "C:\path\to\app one" "C:\path\to\app two" --fast --out C:\path\to\results
+```
+
+Both also take `--deep`, like `scan`.
+
 Check a folder of YARA rules for mistakes:
 
 ```powershell
@@ -124,6 +140,10 @@ Drop a file or a folder on it, or use the Browse buttons. A file is copied to
 where it is. Nothing you add is ever opened or run. Removing a case deletes
 Basira's copy and reports, never your original.
 
+`docs/STUDIO_GUIDE.md` explains every tab: the feature finder, comparing two
+apps, saving reports and the App Blueprint, "Ask your own AI" (off until you switch it
+on) and "Send to another app" (which only writes to Basira's own outbox folder).
+
 "Paste a link" and "Type a name" (winget, npm, PyPI, crates.io, NuGet, GitHub
 releases) show the size first and download only when you press Download. The
 most is 500 MB. When the site gives a checksum, Basira checks the file and
@@ -135,6 +155,9 @@ your own key in Settings, and they get a file's SHA-256 only, never the file.
 Basira finds most tools by itself. To name tools or rule folders, copy
 `basira.example.toml` to `%APPDATA%\Basira\basira.toml` and edit it. The Settings
 page in Basira Studio changes the same file.
+
+The features Basira looks for are in `features.toml`. To change them, press "Make
+my own copy" on the Feature finder tab, or copy that file beside `basira.toml`.
 
 ## Working offline
 

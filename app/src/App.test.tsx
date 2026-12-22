@@ -126,6 +126,7 @@ beforeEach(() => {
       virustotal: { enabled: false, key: '' },
       malwarebazaar: { enabled: false, key: '' },
     },
+    helper: { enabled: false, url: '', ollama_url: 'http://127.0.0.1:11434', model: 'm' },
   }
   mockWindows('main')
   mockIPC(
@@ -178,6 +179,62 @@ beforeEach(() => {
           return { ...file, origin: { url: offer.url, final_url: offer.url, checksum: 'mismatch' } }
         case 'look_up':
           return { known: true, bad: false, message: 'None of 60 scanners calls it dangerous.' }
+        case 'get_study':
+          if (args.id === folder.id) throw 'This folder is no longer there.'
+          return {
+            features: [
+              {
+                id: 'auto_update',
+                name: 'Auto-update',
+                about: 'It updates itself.',
+                build: 'Velopack',
+                certainty: 'seen',
+                evidence: [{ kind: 'code', what: 'autoUpdater', place: 'main.js', strong: true }],
+              },
+            ],
+          }
+        case 'feature_list':
+          return {
+            own: null,
+            features: [
+              { id: 'auto_update', name: 'Auto-update' },
+              { id: 'tray_icon', name: 'Tray icon' },
+            ],
+          }
+        case 'search_case':
+          return [{ kind: 'text', text: `found ${args.text}`, place: 'main.js' }]
+        case 'ask_rea':
+          return {
+            ...report.tools[1],
+            tool: 'rea_trace',
+            status: 'ok',
+            message: 'REA found 1 place.',
+            data: { places: [
+                { kind: 'channel', name: 'check-update', place: 'main.js', line: 7, direct: true },
+                { kind: 'module', name: '841', place: null, line: null, direct: false },
+              ] },
+          }
+        case 'copy_feature_list':
+          return 'C:\\features.toml'
+        case 'compare_cases': {
+          const facts = { name: 'tool.exe', description: '', size: 1, files: 1, signing: '', score: 3, level: 'low' }
+          return {
+            a: facts,
+            b: { ...facts, name: 'Notes' },
+            stack: { both: [], only_a: ['.NET'], only_b: ['Electron'] },
+            libraries: { both: [{ name: 'ws', a: '8.1', b: '7.0' }], only_a: [], only_b: [] },
+            features: [{ id: 'x', name: 'Tray icon', a: 'guessed', b: null }],
+          }
+        }
+        case 'save_report':
+        case 'save_comparison':
+          return `${args.into}\\x - Basira`
+        case 'send_to_app':
+          return 'C:\\outbox\\x.json'
+        case 'get_texts':
+          return { prompt: 'Help me build\nmy own app.', helper: 'What is this?' }
+        case 'ask_helper':
+          return `You asked: ${args.message}`
         case 'tool_status':
           return []
         case 'save_settings':
@@ -321,6 +378,78 @@ test('lookups are off by default and only run on a press', async () => {
   fireEvent.click(button)
   expect(await screen.findByText(/None of 60 scanners/)).toBeTruthy()
   expect(asked('look_up')[0].args).toEqual({ id, service: 'virustotal' })
+})
+
+test('the feature finder shows clues, searches and asks REA', async () => {
+  await openCase(/^tool\.exe/)
+  await screen.findByText('It looks odd.')
+  tab('Feature finder')
+  expect(await screen.findByText('Auto-update')).toBeTruthy()
+  expect(screen.getByText('autoUpdater')).toBeTruthy()
+  expect(screen.getByText('Tray icon.')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Search inside the app'), { target: { value: 'tray' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  expect(await screen.findByText('found tray')).toBeTruthy()
+  expect(asked('ask_rea')).toEqual([])
+  fireEvent.click(screen.getByText('Ask REA where it is'))
+  // The answer is still there after a look at another tab.
+  tab('Overview')
+  tab('Feature finder')
+  expect(await screen.findByRole('heading', { name: /From REA: Auto-update/ })).toBeTruthy()
+  expect(screen.getByText('check-update')).toBeTruthy()
+  expect(screen.getByText('1 more part of the code connected to them')).toBeTruthy()
+  expect(asked('ask_rea')[0].args).toEqual({ id, what: 'auto_update' })
+  expect(asked('get_study').length).toBe(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Make my own copy' }))
+  expect(await screen.findByText(/uses it from now on/)).toBeTruthy()
+})
+
+test('two cases stand side by side and can be saved', async () => {
+  await openCase(/^tool\.exe/)
+  await screen.findByText('It looks odd.')
+  tab('Compare')
+  fireEvent.change(screen.getByLabelText(/^Compare tool\.exe with/), { target: { value: folder.id } })
+  expect(await screen.findByText('No clue')).toBeTruthy()
+  expect(screen.getByText('ws 8.1 and 7.0')).toBeTruthy()
+  picked = 'C:\\out'
+  fireEvent.click(screen.getByRole('button', { name: 'Save the comparison' }))
+  expect(await screen.findByText('Saved in C:\\out\\x - Basira')).toBeTruthy()
+  expect(asked('save_comparison')[0].args).toEqual({ a: id, b: folder.id, into: picked })
+})
+
+test('the report tab saves files, and Helper is asked only when switched on', async () => {
+  await openCase(/^tool\.exe/)
+  await screen.findByText('It looks odd.')
+  tab('Report')
+  expect(await screen.findByText(/This is switched off/)).toBeTruthy()
+  picked = null as never
+  fireEvent.click(screen.getByRole('button', { name: 'Save report and blueprint' }))
+  await act(async () => {})
+  expect(asked('save_report')).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Send to the other app' }))
+  expect(await screen.findByText(/outbox/, { selector: '[role=status]' })).toBeTruthy()
+  cleanup()
+
+  config.helper.enabled = true
+  await openCase(/^tool\.exe/)
+  await screen.findByText('It looks odd.')
+  tab('Report')
+  const box = await screen.findByLabelText(/Exactly this text is sent to m, through Ollama/)
+  fireEvent.change(box, { target: { value: 'Is it safe?' } })
+  expect(asked('ask_helper')).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(await screen.findByText('You asked: Is it safe?')).toBeTruthy()
+})
+
+test('a problem while studying is explained, and unfinished scans wait', async () => {
+  await openCase(/^Notes/)
+  await screen.findByText('resources/app.asar')
+  tab('Feature finder')
+  expect(await screen.findByText('This folder is no longer there.')).toBeTruthy()
+  await act(() => emit('case', { ...folder, status: 'running', step: 'First look' }))
+  expect(screen.getByText(/opens when the scan is finished/)).toBeTruthy()
+  tab('Report')
+  expect(screen.queryByRole('button', { name: 'Send to the other app' })).toBeNull()
 })
 
 test('settings are saved, and mistakes are explained', async () => {

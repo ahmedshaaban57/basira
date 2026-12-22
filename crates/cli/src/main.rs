@@ -1,6 +1,7 @@
 //! The `basira` command.
 
 mod print;
+mod study;
 
 use basira_core::scan::Request;
 use basira_core::{RuleSet, tools};
@@ -36,6 +37,30 @@ enum Command {
         /// Folder with YARA rules, instead of the ones in the settings file. Can be repeated
         #[arg(long, value_name = "DIR")]
         rules: Vec<PathBuf>,
+    },
+    /// Describe how an app is built: a file, or the folder of an installed app
+    Blueprint {
+        path: PathBuf,
+        /// Save the report and the blueprint in this folder instead of printing
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Run the slow tools too
+        #[arg(long, conflicts_with = "fast")]
+        deep: bool,
+        /// Only Basira's own look, without outside tools
+        #[arg(long)]
+        fast: bool,
+    },
+    /// Put two files or folders side by side
+    Compare {
+        a: PathBuf,
+        b: PathBuf,
+        /// Save the comparison in this folder instead of printing it
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Only Basira's own look, without outside tools
+        #[arg(long)]
+        fast: bool,
     },
     /// Show which outside tools are installed
     Tools {
@@ -106,6 +131,33 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 )?;
                 print::done(report.elapsed_ms);
             }
+        }
+        Command::Blueprint {
+            path,
+            out,
+            deep,
+            fast,
+        } => {
+            let request = Request {
+                deep: if fast {
+                    Some(false)
+                } else {
+                    deep.then_some(true)
+                },
+                tools: Some(!fast),
+                config,
+                ..Request::default()
+            };
+            study::blueprint(&path, &request.prepare()?, out)?;
+        }
+        Command::Compare { a, b, out, fast } => {
+            let request = Request {
+                deep: Some(false),
+                tools: Some(!fast),
+                config,
+                ..Request::default()
+            };
+            study::compare(&a, &b, &request.prepare()?, out)?;
         }
         Command::Tools { json } => {
             let request = Request {

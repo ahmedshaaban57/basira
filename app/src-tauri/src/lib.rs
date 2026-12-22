@@ -1,12 +1,16 @@
 //! Basira Studio's Rust side: the commands that the screen can call.
 
 mod cases;
+mod helper;
 mod jobs;
 mod lookup;
 mod names;
 mod net;
+mod studies;
 
 use basira_core::Config;
+use basira_core::study::compare::Comparison;
+use basira_core::study::{Hit, Study};
 use basira_core::tools::{self, ToolReport};
 use cases::{Case, Details, Result, Status, Store};
 use jobs::Rules;
@@ -151,6 +155,7 @@ async fn save_settings(studio: State<'_, Studio>, config: Config) -> Result<()> 
     if config.timeouts.normal_seconds == 0 || config.timeouts.deep_seconds == 0 {
         return Err("The time limits must be at least 1 second.".into());
     }
+    helper::check(&config.helper)?;
     let path = Config::active_path().ok_or("Windows didn't say where settings are kept.")?;
     config.save_to(&path).map_err(|e| e.to_string())?;
     warm_up(studio.rules.clone(), config);
@@ -229,6 +234,98 @@ async fn look_up(id: String, service: lookup::Service) -> Result<lookup::Answer>
     };
     // These services only speak https.
     lookup::ask(&Net::new(false)?, service, settings, &id).await
+}
+
+#[tauri::command]
+async fn get_study(studio: State<'_, Studio>, id: String) -> Result<Study> {
+    let store = studio.store.clone();
+    background(move || studies::get(&store, &id)).await
+}
+
+#[tauri::command]
+async fn search_case(studio: State<'_, Studio>, id: String, text: String) -> Result<Vec<Hit>> {
+    let store = studio.store.clone();
+    background(move || studies::search(&store, &id, &text)).await
+}
+
+#[tauri::command]
+async fn feature_list() -> Result<studies::FeatureList> {
+    background(studies::feature_list).await
+}
+
+#[tauri::command]
+async fn copy_feature_list() -> Result<PathBuf> {
+    background(studies::copy_feature_list).await
+}
+
+/// `what` is a feature's id or any text.
+#[tauri::command]
+async fn ask_rea(studio: State<'_, Studio>, id: String, what: String) -> Result<ToolReport> {
+    let store = studio.store.clone();
+    background(move || studies::ask_rea(&store, &id, &what, &load_config()?)).await
+}
+
+#[tauri::command]
+async fn compare_cases(studio: State<'_, Studio>, a: String, b: String) -> Result<Comparison> {
+    let store = studio.store.clone();
+    background(move || studies::compare(&store, &a, &b)).await
+}
+
+#[tauri::command]
+async fn compare_with_rea(studio: State<'_, Studio>, a: String, b: String) -> Result<ToolReport> {
+    let store = studio.store.clone();
+    background(move || studies::compare_with_rea(&store, &a, &b, &load_config()?)).await
+}
+
+/// `into` is the folder that the user picked.
+#[tauri::command]
+async fn save_report(studio: State<'_, Studio>, id: String, into: PathBuf) -> Result<PathBuf> {
+    let store = studio.store.clone();
+    background(move || studies::save_report(&store, &id, &into)).await
+}
+
+#[tauri::command]
+async fn save_comparison(
+    studio: State<'_, Studio>,
+    a: String,
+    b: String,
+    into: PathBuf,
+) -> Result<PathBuf> {
+    let store = studio.store.clone();
+    background(move || studies::save_comparison(&store, &a, &b, &into)).await
+}
+
+#[tauri::command]
+async fn send_to_app(studio: State<'_, Studio>, id: String) -> Result<PathBuf> {
+    let store = studio.store.clone();
+    background(move || studies::send_to_app(&store, &id)).await
+}
+
+#[derive(Serialize)]
+struct Texts {
+    /// Asks an AI for a new app of one's own.
+    prompt: String,
+    /// The question for Helper, which the user can change first.
+    helper: String,
+}
+
+#[tauri::command]
+async fn get_texts(studio: State<'_, Studio>, id: String) -> Result<Texts> {
+    let store = studio.store.clone();
+    background(move || {
+        let study = studies::get(&store, &id)?;
+        Ok(Texts {
+            prompt: basira_core::study::markdown::prompt(&study),
+            helper: helper::message(&study),
+        })
+    })
+    .await
+}
+
+/// Sends exactly this text, and only after a press on the button.
+#[tauri::command]
+async fn ask_helper(message: String) -> Result<String> {
+    helper::ask(&load_config()?, &message).await
 }
 
 /// Loads the YARA rules early, so the first scan doesn't have to wait for them.
@@ -321,7 +418,19 @@ pub fn run() {
             list_files,
             download,
             stop_download,
-            look_up
+            look_up,
+            get_study,
+            search_case,
+            feature_list,
+            copy_feature_list,
+            ask_rea,
+            compare_cases,
+            compare_with_rea,
+            save_report,
+            save_comparison,
+            send_to_app,
+            get_texts,
+            ask_helper
         ])
         .run(tauri::generate_context!())
         .expect("Basira Studio could not start");
