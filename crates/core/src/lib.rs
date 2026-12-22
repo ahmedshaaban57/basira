@@ -1,12 +1,14 @@
 //! Basira's first-look engine. It only ever reads files; it never runs them.
 
 pub mod apk;
+pub mod config;
 pub mod hashes;
 pub mod identify;
 pub mod report;
 pub mod score;
 pub mod strings;
 pub mod structure;
+pub mod tools;
 pub mod yara;
 
 #[cfg(test)]
@@ -18,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use config::Config;
 pub use report::Report;
 pub use yara::RuleSet;
 
@@ -53,7 +56,9 @@ pub struct Options {
     pub max_strings: usize,
     /// Folders searched for `.yar` and `.yara` files.
     pub rule_dirs: Vec<PathBuf>,
-    /// Where compiled rules are cached. `None` turns the cache off.
+    /// Where compiled rules are cached. `None`, the default, turns the cache off:
+    /// a cache of malware rules holds malware text, and Microsoft Defender
+    /// quarantined it as a false alarm.
     pub cache_dir: Option<PathBuf>,
     /// Rules that are already loaded. Set this when scanning many files.
     pub rules: Option<Arc<RuleSet>>,
@@ -67,14 +72,15 @@ impl Default for Options {
             min_string_len: 5,
             max_strings: 20_000,
             rule_dirs: Vec::new(),
-            cache_dir: default_cache_dir(),
+            cache_dir: None,
             rules: None,
             yara_timeout: Duration::from_secs(60),
         }
     }
 }
 
-fn default_cache_dir() -> Option<PathBuf> {
+/// The usual place for the rule cache, for callers that turn it on.
+pub fn default_cache_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|p| Path::new(&p).join(r"Basira\cache\yara"))
 }
 
@@ -119,6 +125,20 @@ pub fn analyze_file(path: &Path, options: &Options) -> Result<Report> {
     {
         report.identity.is_electron = true;
     }
+    report.elapsed_ms = started.elapsed().as_millis() as u64;
+    Ok(report)
+}
+
+/// The first look plus every outside tool that suits the file.
+pub fn analyze_with_tools(
+    path: &Path,
+    options: &Options,
+    config: &Config,
+    deep: bool,
+) -> Result<Report> {
+    let started = Instant::now();
+    let mut report = analyze_file(path, options)?;
+    report.tools = tools::run_all(path, &report, config, deep, &|_| {});
     report.elapsed_ms = started.elapsed().as_millis() as u64;
     Ok(report)
 }
@@ -179,6 +199,7 @@ fn analyze(
         strings: found_strings,
         yara,
         apk,
+        tools: Vec::new(),
         score: report::Score::default(),
         notes: Vec::new(),
         elapsed_ms: 0,

@@ -1,0 +1,160 @@
+//! The settings file, `%APPDATA%\Basira\basira.toml`. Every setting is optional.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("could not read the settings file {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("the settings file {path} has a mistake: {source}")]
+    Parse {
+        path: PathBuf,
+        source: Box<toml::de::Error>,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Run the slow tools too, unless the caller says otherwise.
+    pub deep: bool,
+    /// Folders searched for YARA rules.
+    pub rule_folders: Vec<PathBuf>,
+    pub timeouts: Timeouts,
+    pub tools: ToolPaths,
+    #[serde(skip)]
+    pub search: Search,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Timeouts {
+    /// Seconds each tool may take in a normal scan.
+    pub normal_seconds: u64,
+    /// Seconds each tool may take in deep mode.
+    pub deep_seconds: u64,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            normal_seconds: 120,
+            deep_seconds: 900,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ToolPaths {
+    pub diec_path: Option<PathBuf>,
+    pub capa_path: Option<PathBuf>,
+    pub capa_rs_path: Option<PathBuf>,
+    /// capa's rules folder. A capa installed with pip has none built in.
+    pub capa_rules: Option<PathBuf>,
+    /// capa's library signatures folder.
+    pub capa_signatures: Option<PathBuf>,
+    pub floss_path: Option<PathBuf>,
+    pub rea_path: Option<PathBuf>,
+    /// REA's private `TEMP`. Ghidra fails when a folder name in it has a dot.
+    pub rea_temp: Option<PathBuf>,
+    pub kuna_path: Option<PathBuf>,
+}
+
+/// Where tools are looked for when the settings file doesn't name them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Search {
+    pub path: Vec<PathBuf>,
+    pub tools_root: PathBuf,
+    /// The private `TEMP` folder given to REA when the settings name none.
+    pub temp: PathBuf,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let base = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
+        Self {
+            path: std::env::split_paths(&path).collect(),
+            tools_root: PathBuf::from(r"C:\Tools"),
+            temp: base.join("Basira").join("tmp"),
+        }
+    }
+}
+
+impl Config {
+    /// `BASIRA_CONFIG` can name another file.
+    pub fn default_path() -> Option<PathBuf> {
+        if let Some(path) = std::env::var_os("BASIRA_CONFIG") {
+            return Some(path.into());
+        }
+        std::env::var_os("APPDATA").map(|p| Path::new(&p).join("Basira").join("basira.toml"))
+    }
+
+    /// Loads the user's settings. No file means default settings.
+    pub fn load() -> Result<Self, ConfigError> {
+        Self::default_path().map_or_else(|| Ok(Self::default()), |path| Self::load_from(&path))
+    }
+
+    pub fn load_from(path: &Path) -> Result<Self, ConfigError> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(source) => {
+                return Err(ConfigError::Read {
+                    path: path.to_owned(),
+                    source,
+                });
+            }
+        };
+        toml::from_str(text.trim_start_matches('\u{feff}')).map_err(|source| ConfigError::Parse {
+            path: path.to_owned(),
+            source: Box::new(source),
+        })
+    }
+
+    pub fn timeout(&self, deep: bool) -> Duration {
+        Duration::from_secs(if deep {
+            self.timeouts.deep_seconds
+        } else {
+            self.timeouts.normal_seconds
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_file_gives_defaults_and_a_typo_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("basira.toml");
+        assert_eq!(Config::load_from(&path).unwrap(), Config::default());
+        std::fs::write(&path, "[tools]\ncapa_pth = 'x'\n").unwrap();
+        let error = Config::load_from(&path).unwrap_err().to_string();
+        assert!(error.contains("capa_pth"), "{error}");
+    }
+
+    #[test]
+    fn the_example_file_is_valid() {
+        let text = include_str!("../../../basira.example.toml");
+        let config: Config = toml::from_str(text).unwrap();
+        assert_eq!(config, Config::default());
+        // Every commented-out setting must be valid as well.
+        let all: String = text
+            .lines()
+            .map(|line| match line.strip_prefix("# ") {
+                Some(rest) if rest.contains(" = ") => format!("{rest}\n"),
+                _ => format!("{line}\n"),
+            })
+            .collect();
+        let config: Config = toml::from_str(&all).unwrap();
+        assert!(config.tools.kuna_path.is_some() && config.tools.capa_rules.is_some());
+    }
+}

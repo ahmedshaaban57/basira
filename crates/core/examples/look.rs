@@ -1,21 +1,28 @@
 //! Prints a short first look, or the full report with `--json`.
-//! cargo run --release -p basira-core --example look -- FILE [RULES_FOLDER] [--json]
+//! cargo run --release -p basira-core --example look -- FILE [RULES_FOLDER] [--tools] [--deep] [--json]
 
-use basira_core::{Options, analyze_file};
+use basira_core::{Config, Options, analyze_file, analyze_with_tools};
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let json = args.iter().any(|a| a == "--json");
-    args.retain(|a| a != "--json");
+    let deep = args.iter().any(|a| a == "--deep");
+    let tools = deep || args.iter().any(|a| a == "--tools");
+    args.retain(|a| !a.starts_with("--"));
     let Some(file) = args.first() else {
-        return Err("usage: look FILE [RULES_FOLDER] [--json]".into());
+        return Err("usage: look FILE [RULES_FOLDER] [--tools] [--deep] [--json]".into());
     };
     let options = Options {
         rule_dirs: args[1..].iter().map(PathBuf::from).collect(),
         ..Options::default()
     };
-    let report = analyze_file(&PathBuf::from(file), &options)?;
+    let file = PathBuf::from(file);
+    let report = if tools {
+        analyze_with_tools(&file, &options, &Config::load()?, deep)?
+    } else {
+        analyze_file(&file, &options)?
+    };
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
@@ -51,6 +58,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         report.yara.skipped.len(),
         report.yara.matches.len()
     );
+    for tool in &report.tools {
+        println!(
+            "{}: {:?} in {} ms, version {}: {}",
+            tool.tool,
+            tool.status,
+            tool.elapsed_ms,
+            tool.version.as_deref().unwrap_or("?"),
+            tool.message
+        );
+    }
     println!(
         "\nRisk score: {}/100 ({:?})",
         report.score.value, report.score.level

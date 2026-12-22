@@ -1,0 +1,412 @@
+//! Detect It Easy, capa (or capa-rs) and FLOSS.
+
+use super::runner::{End, Run};
+use super::{Status, ToolReport, execute, find, finish, json, plural};
+use crate::config::Config;
+use regex::Regex;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+// Detect It Easy
+
+fn find_die(config: &Config) -> Result<PathBuf, ToolReport> {
+    find(
+        "die",
+        config.tools.diec_path.as_ref(),
+        &["diec.exe", "diec.cmd"],
+        config,
+    )
+}
+
+pub fn die(path: &Path, config: &Config) -> ToolReport {
+    let program = match find_die(config) {
+        Ok(program) => program,
+        Err(report) => return report,
+    };
+    let version = file_version(&program);
+    let request = Run::new(program, config.timeout(false)).arg("-j").arg(path);
+    let output = match execute("die", &request) {
+        Ok(output) => output,
+        Err(report) => return ToolReport { version, ..report },
+    };
+    let answer = json(&output)
+        .and_then(|value| die_items(&value))
+        .map(|items| {
+            let message = match items.as_slice() {
+                [] => "Found nothing it knows.".to_owned(),
+                items => items
+                    .iter()
+                    .filter_map(|item| item["text"].as_str())
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
+            (message, json!({ "items": items }))
+        })
+        .ok_or_else(|| "Detect It Easy did not return a readable answer.".to_owned());
+    finish("die", &request, version, output, answer)
+}
+
+fn die_items(value: &Value) -> Option<Vec<Value>> {
+    let mut items = Vec::new();
+    for part in value["detects"].as_array()? {
+        for found in part["values"].as_array().into_iter().flatten() {
+            let kind = found["type"].as_str().unwrap_or_default();
+            items.push(json!({
+                "kind": kind.trim_start_matches('~'),
+                "name": found["name"],
+                "version": found["version"],
+                "info": found["info"],
+                "text": found["string"],
+                // Detect It Easy marks its guesses with `~`.
+                "guess": kind.starts_with('~'),
+                "file_type": part["filetype"],
+            }));
+        }
+    }
+    Some(items)
+}
+
+pub fn die_status(config: &Config) -> ToolReport {
+    installed("die", find_die(config), file_version)
+}
+
+/// Detect It Easy prints no version without a window, so read it from the file.
+fn file_version(program: &Path) -> Option<String> {
+    let data = std::fs::read(program).ok()?;
+    let structure = crate::structure::parse(&data)?;
+    structure.version_info.get("FileVersion").cloned()
+}
+
+fn installed(
+    tool: &str,
+    found: Result<PathBuf, ToolReport>,
+    version: impl Fn(&Path) -> Option<String>,
+) -> ToolReport {
+    match found {
+        Err(report) => report,
+        Ok(program) => {
+            let mut report = ToolReport::new(tool, Status::Ok, "Installed.");
+            report.version = version(&program);
+            report.program = Some(program);
+            report
+        }
+    }
+}
+
+// capa
+
+fn find_capa(config: &Config) -> Result<PathBuf, ToolReport> {
+    find(
+        "capa",
+        config.tools.capa_path.as_ref(),
+        &["capa.exe", "capa.cmd"],
+        config,
+    )
+}
+
+/// capa and FLOSS are Python programs. Without this, Windows' own code page
+/// would garble file names and strings that aren't English.
+fn python(run: Run) -> Run {
+    run.env("PYTHONUTF8", "1")
+}
+
+/// Uses capa-rs when the settings file names it, else capa.
+pub fn capa(path: &Path, config: &Config, deep: bool) -> ToolReport {
+    if config.tools.capa_rs_path.is_some() {
+        return capa_rs(path, config, deep);
+    }
+    let program = match find_capa(config) {
+        Ok(program) => program,
+        Err(report) => return report,
+    };
+    let mut request = python(Run::new(program.clone(), config.timeout(deep)))
+        .arg("-j")
+        .arg("-q");
+    if let Some(rules) = &config.tools.capa_rules {
+        request = request.arg("-r").arg(rules);
+    }
+    // A capa installed with pip has no library signatures and stops without
+    // them. An empty folder lets it go on, without naming library functions.
+    let no_signatures = tempfile::tempdir();
+    let from_pip = program
+        .parent()
+        .is_some_and(|dir| dir.join("python.exe").is_file());
+    let mut without_signatures = false;
+    if let Some(signatures) = &config.tools.capa_signatures {
+        request = request.arg("-s").arg(signatures);
+    } else if let (true, Ok(empty)) = (from_pip, &no_signatures) {
+        request = request.arg("-s").arg(empty.path());
+        without_signatures = true;
+    }
+    let request = request.arg(path);
+    let output = match execute("capa", &request) {
+        Ok(output) => output,
+        Err(report) => return report,
+    };
+    let value = json(&output);
+    let version = value
+        .as_ref()
+        .and_then(|v| v["meta"]["version"].as_str())
+        .map(str::to_owned);
+    let answer = match value.as_ref().and_then(capa_capabilities) {
+        Some(found) => {
+            let mut message = summary(&found);
+            if without_signatures {
+                message.push_str(
+                    " It ran without its library signatures, so some of this may come from standard library code.",
+                );
+            }
+            Ok((
+                message,
+                json!({
+                    "engine": "capa",
+                    "library_signatures": !without_signatures,
+                    "capabilities": found,
+                }),
+            ))
+        }
+        None => Err(capa_problem(output.end).to_owned()),
+    };
+    finish("capa", &request, version, output, answer)
+}
+
+fn summary(capabilities: &[Value]) -> String {
+    let techniques: std::collections::BTreeSet<&str> = capabilities
+        .iter()
+        .flat_map(|c| c["attack"].as_array().into_iter().flatten())
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    format!(
+        "Found {} and {}.",
+        plural(capabilities.len(), "capability"),
+        plural(techniques.len(), "ATT&CK technique"),
+    )
+}
+
+/// capa's own exit codes, from its `main.py`.
+fn capa_problem(end: End) -> &'static str {
+    match end {
+        End::Exited(Some(10)) => {
+            "capa has no rules. Set capa_rules in the settings file to a capa-rules folder."
+        }
+        End::Exited(Some(12)) => "capa could not read its rules folder.",
+        End::Exited(Some(13)) => "capa says the file is damaged.",
+        End::Exited(Some(14)) => {
+            "capa can't see inside this file. It may be packed, an installer, or a script turned into a program."
+        }
+        End::Exited(Some(15)) => "capa could not read its library signatures.",
+        End::Exited(Some(16..=18)) => "capa doesn't read this kind of file.",
+        _ => "capa did not return a readable answer.",
+    }
+}
+
+fn capa_capabilities(value: &Value) -> Option<Vec<Value>> {
+    let ids = |list: &Value, fields: [&str; 3]| -> Vec<Value> {
+        list.as_array()
+            .into_iter()
+            .flatten()
+            .map(|entry| {
+                let name: Vec<&str> = fields[1..]
+                    .iter()
+                    .filter_map(|f| entry[f].as_str())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                json!({ "id": entry["id"], "group": entry[fields[0]], "name": name.join(": ") })
+            })
+            .collect()
+    };
+    let mut found: Vec<Value> = value["rules"]
+        .as_object()?
+        .iter()
+        .filter(|(_, rule)| {
+            // Building blocks for other rules, not findings.
+            rule["meta"]["lib"] != true && rule["meta"]["is_subscope_rule"] != true
+        })
+        .map(|(name, rule)| {
+            let meta = &rule["meta"];
+            json!({
+                "name": name,
+                "namespace": meta["namespace"],
+                "attack": ids(&meta["attack"], ["tactic", "technique", "subtechnique"]),
+                "mbc": ids(&meta["mbc"], ["objective", "behavior", "method"]),
+                "places": rule["matches"].as_array().map_or(0, Vec::len),
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Some(found)
+}
+
+fn capa_rs(path: &Path, config: &Config, deep: bool) -> ToolReport {
+    let program = match find("capa", config.tools.capa_rs_path.as_ref(), &[], config) {
+        Ok(program) => program,
+        Err(report) => return report,
+    };
+    let Some(rules) = &config.tools.capa_rules else {
+        return ToolReport::new(
+            "capa",
+            Status::Failed,
+            "capa-rs needs rules. Set capa_rules in the settings file.",
+        );
+    };
+    let folder = match tempfile::tempdir() {
+        Ok(folder) => folder,
+        Err(error) => {
+            return ToolReport::new(
+                "capa",
+                Status::Failed,
+                format!("Could not create a temporary folder: {error}"),
+            );
+        }
+    };
+    let answer_file = folder.path().join("capa.json");
+    let mut request = Run::new(program, config.timeout(deep))
+        .arg("--rules-path")
+        .arg(rules)
+        .arg("--output")
+        .arg(&answer_file);
+    if let Some(signatures) = &config.tools.capa_signatures {
+        request = request.arg("--signatures").arg(signatures);
+    }
+    let request = request.arg(path);
+    let output = match execute("capa", &request) {
+        Ok(output) => output,
+        Err(report) => return report,
+    };
+    let answer = std::fs::read(&answer_file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|value| capa_rs_capabilities(&value))
+        .ok_or_else(|| "capa-rs did not return a readable answer.".to_owned())
+        .map(|(names, attack, mbc)| {
+            (
+                format!(
+                    "Found {} and {}.",
+                    plural(names.len(), "capability"),
+                    plural(attack.len(), "ATT&CK technique")
+                ),
+                json!({
+                    "engine": "capa-rs",
+                    "library_signatures": config.tools.capa_signatures.is_some(),
+                    "capabilities": names,
+                    "attack": attack,
+                    "mbc": mbc,
+                }),
+            )
+        });
+    finish("capa", &request, None, output, answer)
+}
+
+static ATTACK_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bT\d{4}(\.\d{3})?\b").expect("valid pattern"));
+static MBC_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[BCEF]\d{4}(\.\w?\d{2,3})?\b").expect("valid pattern"));
+
+/// capa-rs lists techniques for the whole file, not for each capability.
+fn capa_rs_capabilities(value: &Value) -> Option<(Vec<Value>, Vec<Value>, Vec<Value>)> {
+    let names = value["capability_namespaces"]
+        .as_object()?
+        .iter()
+        .map(|(name, namespace)| json!({ "name": name, "namespace": namespace }))
+        .collect();
+    let list = |groups: &Value, pattern: &Regex| -> Vec<Value> {
+        groups
+            .as_object()
+            .into_iter()
+            .flatten()
+            .flat_map(|(group, texts)| {
+                texts
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(move |text| {
+                        let id = pattern.find(text).map(|m| m.as_str());
+                        json!({ "id": id, "group": group, "name": text })
+                    })
+            })
+            .collect()
+    };
+    Some((
+        names,
+        list(&value["attacks"], &ATTACK_ID),
+        list(&value["mbc"], &MBC_ID),
+    ))
+}
+
+pub fn capa_status(config: &Config) -> ToolReport {
+    if let Some(path) = &config.tools.capa_rs_path {
+        return installed("capa", find("capa", Some(path), &[], config), |_| None);
+    }
+    let mut report = installed("capa", find_capa(config), |program| {
+        let request = python(Run::new(program, config.timeout(false))).arg("--version");
+        let text = execute("capa", &request).ok()?.text();
+        Some(text.trim().strip_prefix("capa ")?.to_owned())
+    });
+    let from_pip = report
+        .program
+        .as_ref()
+        .and_then(|p| p.parent())
+        .is_some_and(|dir| dir.join("python.exe").is_file());
+    if from_pip && config.tools.capa_rules.is_none() {
+        report.message = "Installed, but it needs capa_rules in the settings file.".into();
+    }
+    report
+}
+
+// FLOSS
+
+fn find_floss(config: &Config) -> Result<PathBuf, ToolReport> {
+    find(
+        "floss",
+        config.tools.floss_path.as_ref(),
+        &["floss.exe", "floss.cmd"],
+        config,
+    )
+}
+
+pub fn floss(path: &Path, config: &Config) -> ToolReport {
+    let program = match find_floss(config) {
+        Ok(program) => program,
+        Err(report) => return report,
+    };
+    // `-j` and `-q` are spelled the same in FLOSS 3 and 4. The options that pick
+    // string types are not, so plain strings are dropped below instead.
+    let request = python(Run::new(program, config.timeout(true)))
+        .arg("-j")
+        .arg("-q")
+        .arg("--")
+        .arg(path);
+    let output = match execute("floss", &request) {
+        Ok(output) => output,
+        Err(report) => return report,
+    };
+    let value = json(&output);
+    let version = value
+        .as_ref()
+        .and_then(|v| v["metadata"]["version"].as_str())
+        .map(str::to_owned);
+    let answer = value
+        .filter(|v| v["strings"].is_object())
+        .map(|mut value| {
+            let mut total = 0;
+            let mut kept = serde_json::Map::new();
+            for kind in ["stack_strings", "tight_strings", "decoded_strings"] {
+                let list = value["strings"][kind].take();
+                total += list.as_array().map_or(0, Vec::len);
+                kept.insert(kind.to_owned(), list);
+            }
+            (
+                format!("Found {}.", plural(total, "hidden string")),
+                Value::Object(kept),
+            )
+        })
+        .ok_or_else(|| "FLOSS did not return a readable answer.".to_owned());
+    finish("floss", &request, version, output, answer)
+}
+
+pub fn floss_status(config: &Config) -> ToolReport {
+    installed("floss", find_floss(config), |_| None)
+}

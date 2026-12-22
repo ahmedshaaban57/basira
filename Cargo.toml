@@ -31,7 +31,7 @@ tlsh2 = "1.1"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "process", "sync", "time", "fs", "io-util"] }
 toml = "1.2"
 walkdir = "3.1"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 yara-x = "1.25"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 

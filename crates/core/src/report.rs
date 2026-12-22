@@ -14,6 +14,9 @@ pub struct Report {
     pub strings: Strings,
     pub yara: Yara,
     pub apk: Option<Apk>,
+    /// Answers from outside tools. Empty when none were asked.
+    #[serde(default)]
+    pub tools: Vec<crate::tools::ToolReport>,
     pub score: Score,
     pub notes: Vec<String>,
     pub elapsed_ms: u64,

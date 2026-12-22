@@ -1,0 +1,28 @@
+# Basira's settings. Copy this file to %APPDATA%\Basira\basira.toml and edit it.
+# Every line is optional. Put paths in single quotes, so \ needs no doubling.
+
+# Run the slow tools (FLOSS, REA with Ghidra, Kuna) in every scan.
+deep = false
+
+# Folders with .yar or .yara files.
+rule_folders = []
+
+[timeouts]
+# Seconds each tool may take.
+normal_seconds = 120
+deep_seconds = 900
+
+# Without a path here, Basira looks on PATH and then in C:\Tools.
+# The exceptions are capa-rs and Kuna, which only run when they are named here.
+[tools]
+# diec_path = 'C:\Tools\die\diec.exe'
+# capa_path = 'C:\Tools\capa\capa.exe'
+# capa_rs_path = 'C:\Tools\capa-rs\capa_cli.exe'
+# capa_rules = 'C:\Tools\capa-rules'
+# capa_signatures = 'C:\Tools\capa-sigs'
+# floss_path = 'C:\Tools\floss\floss.exe'
+# rea_path = 'C:\Users\you\AppData\Roaming\npm\rea.cmd'
+# A private temporary folder for REA. Default: %LOCALAPPDATA%\Basira\tmp.
+# Set it if a folder name in that path has a dot, because Ghidra then fails.
+# rea_temp = 'C:\BasiraTemp'
+# kuna_path = 'C:\Tools\kuna\kuna.exe'

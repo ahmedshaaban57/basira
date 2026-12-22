@@ -41,3 +41,29 @@
 - YARA `include` lines are not followed, because every rule file in the folder is loaded anyway.
 
 **Not done:** real APK, ELF and Mach-O files were not tried, because only small made-up ones were at hand. No real MSI was tried either.
+
+## Phase 2, outside tools (2026-12-22)
+
+**Built:** `crates/core/src/tools/` with adapters for Detect It Easy, capa and capa-rs, FLOSS, REA (six commands) and Kuna, plus the settings file (`basira.example.toml`). Tools run at the same time. Each has a time limit (120 s, 900 s in deep mode), and a stopped tool takes everything it started with it. `analyze_with_tools` adds the answers to the report.
+
+**Tests:** 54 engine tests, 21 of them new. The tool tests use fake `.cmd` tools only. The full run of `scripts/test.ps1` passed every step: 59 passed, 0 failed (core 54, and 1 each for cli, studio Rust, studio screen, Node, Python).
+
+**Tried for real (whoami.exe, notepad.exe, an Inno Setup installer; read only):** Detect It Easy, capa 10.0.0, REA 7.1.0 `inspect-artifact` and `analyze` (Ghidra found 341 functions in whoami.exe in 54 s). REA's `compare-artifacts`, `inspect-desktop-application` and `guided-workflows` answered when called directly with the same input. capa ran out of its 120 s on the 16 MB installer, and the rest of the report was still made.
+
+**Not tried for real:** FLOSS, Kuna and capa-rs, because they aren't on this laptop. Their flags come from their online docs, not from `--help`. REA's `trace-application-feature` was only tried with a fake.
+
+**Found on the way**
+- **Microsoft Defender quarantined Basira's saved YARA rules** as "Trojan:JS/Nimda.A" (05:32 to 05:36), because rules contain malware text. It is a false alarm. Saving compiled rules is now off by default, so each new run compiles them again (about 10 s for 3,154 rules). The phase 1 note about 0.4 s only holds with saving on.
+- Two runs of the time limit test froze: every thread of the test program was paused from outside. The cause is unknown. Security software is possible, but nothing proves it. That test used `ping` as a timer; it now uses a small waiting script, and three full runs in a row passed.
+- `diec.exe --help` opens a window and waits for a click, so Basira never calls it. The version is read from the file instead.
+- capa installed with pip has no rules and no library signatures. It needs `capa_rules`, and Basira gives it an empty signature folder and says so.
+- Ghidra (through REA) fails when its temporary folder has a dot in a folder name. That happens inside the Claude app, which redirects `%LOCALAPPDATA%`. The setting `rea_temp` names another folder.
+- `rea analyze` refuses `--detail` for native programs.
+
+**Choices made**
+- `rea.cmd` runs through Rust's own `.cmd` support, which calls `cmd.exe /d /c` and escapes each argument, so a sample's file name can't inject a command. A test covers this.
+- REA must be the npm package `rea-agents` from `github.com/morluto/rea`, or Basira won't run it.
+- capa-rs and Kuna only run when the settings file names them.
+- FLOSS runs with only `-j -q`, because its other options changed names between versions 3 and 4.
+- Tool answers don't change the risk score.
+- `BASIRA_CONFIG` can point to another settings file. `basira.local.toml` holds this laptop's paths and is not in git.

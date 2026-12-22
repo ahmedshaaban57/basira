@@ -35,11 +35,23 @@ Run the command-line tool:
 cargo run -p basira-cli -- --help
 ```
 
+Take a first look at a file, and ask the installed tools too (add `--deep` for
+the slow ones):
+
+```powershell
+cargo run --release -p basira-core --example look -- C:\Windows\System32\notepad.exe --tools
+```
+
 Open the desktop app in development mode:
 
 ```powershell
 npm.cmd run tauri -w app -- dev
 ```
+
+## Settings
+
+Basira finds most tools by itself. To name tools or rule folders, copy
+`basira.example.toml` to `%APPDATA%\Basira\basira.toml` and edit it.
 
 ## Working offline
 

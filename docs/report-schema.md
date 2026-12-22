@@ -17,6 +17,7 @@ version; a changed or removed field gets a new version number.
 | `strings` | object | Readable text found in the file |
 | `yara` | object | YARA-X rule results |
 | `apk` | object or null | Android app details |
+| `tools` | list | Answers from outside tools, see below. Empty when none were asked |
 | `score` | object | Risk score with reasons |
 | `notes` | list of text | Useful facts that say nothing about risk |
 | `elapsed_ms` | number | How long the analysis took, in milliseconds |
@@ -134,6 +135,31 @@ loads every rule file in the folder by itself.
 | `dex_count` | number | Number of `classes*.dex` code files |
 | `native_libs` | list of text | Files under `lib/` |
 | `warnings` | list of text | Parts that could not be read |
+
+## `tools`
+
+One entry for each outside tool that suits the file. A tool that doesn't read
+this kind of file is left out. Slow tools only appear in deep mode. Tool answers
+don't change the risk score.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `tool` | text | `die`, `capa`, `rea`, and in deep mode `rea_analyze`, `floss`, `kuna` |
+| `status` | text | `ok`, `not_installed`, `timeout` or `failed` |
+| `program` | text or null | The program that ran |
+| `version` | text or null | Its version, when known |
+| `message` | text | One plain sentence: a short summary, or what went wrong |
+| `data` | object or null | The answer, see below |
+| `stderr_tail` | text | The last 4 KB of the tool's own error output |
+| `elapsed_ms` | number | How long it took |
+
+What `data` holds:
+
+- `die`: `items`, each with `kind`, `name`, `version`, `info`, `text`, `file_type` and `guess` (true when Detect It Easy itself marks it as a guess).
+- `capa`: `engine` (`capa` or `capa-rs`), `library_signatures` (false when it ran without them) and `capabilities` with `name`, `namespace`, `attack`, `mbc` and `places`. capa-rs doesn't link techniques to single capabilities, so its `attack` and `mbc` lists sit next to `capabilities`.
+- `rea`, `rea_analyze`: REA's own JSON, unchanged. When REA refuses a file, its explanation is kept here too.
+- `floss`: `stack_strings`, `tight_strings` and `decoded_strings`, as FLOSS wrote them.
+- `kuna`: `mode`, `file_size`, `functions` (`name`, `address`, `size`) and `entry_point` with the decompiled `code`.
 
 ## `score`
 
