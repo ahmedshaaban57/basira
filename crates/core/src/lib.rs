@@ -1,11 +1,191 @@
 //! Basira's first-look engine. It only ever reads files; it never runs them.
 
+pub mod apk;
+pub mod hashes;
+pub mod identify;
+pub mod report;
+pub mod score;
+pub mod strings;
+pub mod structure;
+pub mod yara;
+
+#[cfg(test)]
+mod testfiles;
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub use report::Report;
+pub use yara::RuleSet;
+
 /// Version of the JSON report layout.
 pub const SCHEMA_VERSION: &str = "basira.report/1";
 
 /// Version of Basira itself.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("could not read {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{0} is not a regular file")]
+    NotAFile(PathBuf),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// How much of the file is loaded for structure, strings, TLSH and YARA.
+    /// MD5, SHA-1 and SHA-256 always cover the whole file.
+    pub max_bytes: u64,
+    /// Shortest string to keep, in characters.
+    pub min_string_len: usize,
+    /// Most strings to keep.
+    pub max_strings: usize,
+    /// Folders searched for `.yar` and `.yara` files.
+    pub rule_dirs: Vec<PathBuf>,
+    /// Where compiled rules are cached. `None` turns the cache off.
+    pub cache_dir: Option<PathBuf>,
+    /// Rules that are already loaded. Set this when scanning many files.
+    pub rules: Option<Arc<RuleSet>>,
+    pub yara_timeout: Duration,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            max_bytes: 512 * 1024 * 1024,
+            min_string_len: 5,
+            max_strings: 20_000,
+            rule_dirs: Vec::new(),
+            cache_dir: default_cache_dir(),
+            rules: None,
+            yara_timeout: Duration::from_secs(60),
+        }
+    }
+}
+
+fn default_cache_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|p| Path::new(&p).join(r"Basira\cache\yara"))
+}
+
+/// Reads a file and describes it.
+pub fn analyze_file(path: &Path, options: &Options) -> Result<Report> {
+    let started = Instant::now();
+    let read_error = |source| Error::Read {
+        path: path.to_owned(),
+        source,
+    };
+    // Checked before opening: opening a pipe or device can block or have effects.
+    if !std::fs::metadata(path).map_err(read_error)?.is_file() {
+        return Err(Error::NotAFile(path.to_owned()));
+    }
+    let mut file = File::open(path).map_err(read_error)?;
+    let size = file.metadata().map_err(read_error)?.len();
+
+    let mut data = Vec::with_capacity(size.min(options.max_bytes) as usize);
+    (&mut file)
+        .take(options.max_bytes)
+        .read_to_end(&mut data)
+        .map_err(read_error)?;
+
+    let whole_file_digests = if size > data.len() as u64 {
+        file.seek(SeekFrom::Start(0)).map_err(read_error)?;
+        Some(hashes::digest_reader(&mut file).map_err(read_error)?)
+    } else {
+        None
+    };
+
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut report = analyze(&name, &data, size, whole_file_digests, options);
+    report.file.path = Some(path.to_string_lossy().into_owned());
+    if !report.identity.is_electron
+        && report.identity.format.is_pe()
+        && path
+            .parent()
+            .is_some_and(|dir| dir.join("resources").join("app.asar").is_file())
+    {
+        report.identity.is_electron = true;
+    }
+    report.elapsed_ms = started.elapsed().as_millis() as u64;
+    Ok(report)
+}
+
+/// Describes bytes that are already in memory. `name` is used for extension checks.
+pub fn analyze_bytes(name: &str, data: &[u8], options: &Options) -> Report {
+    let started = Instant::now();
+    let loaded = &data[..data.len().min(options.max_bytes as usize)];
+    let digests = (loaded.len() < data.len()).then(|| hashes::digest_bytes(data));
+    let mut report = analyze(name, loaded, data.len() as u64, digests, options);
+    report.elapsed_ms = started.elapsed().as_millis() as u64;
+    report
+}
+
+fn analyze(
+    name: &str,
+    data: &[u8],
+    size: u64,
+    whole_file_digests: Option<hashes::Digests>,
+    options: &Options,
+) -> Report {
+    let ((hashes, entropy), (found_strings, (yara, structure))) = rayon::join(
+        || {
+            rayon::join(
+                || hashes::hash(data, whole_file_digests),
+                || structure::entropy(data),
+            )
+        },
+        || {
+            rayon::join(
+                || strings::extract(data, options.min_string_len, options.max_strings),
+                || {
+                    rayon::join(
+                        || yara::scan(name, data, options),
+                        || structure::parse(data),
+                    )
+                },
+            )
+        },
+    );
+    let identity = identify::identify(name, data, structure.as_ref());
+    let apk = (identity.format == report::Format::Apk).then(|| apk::peek(data));
+
+    let mut report = Report {
+        schema_version: SCHEMA_VERSION.to_owned(),
+        basira_version: version().to_owned(),
+        file: report::FileInfo {
+            name: name.to_owned(),
+            path: None,
+            size,
+            analyzed_bytes: data.len() as u64,
+            truncated: size > data.len() as u64,
+            entropy,
+        },
+        identity,
+        hashes,
+        structure,
+        strings: found_strings,
+        yara,
+        apk,
+        score: report::Score::default(),
+        notes: Vec::new(),
+        elapsed_ms: 0,
+    };
+    report.score = score::score(&report, data);
+    report.notes = score::notes(&report);
+    report
 }
 
 #[cfg(test)]
@@ -16,5 +196,50 @@ mod tests {
     fn version_and_schema_are_set() {
         assert_eq!(version(), "0.1.0");
         assert_eq!(SCHEMA_VERSION, "basira.report/1");
+    }
+
+    #[test]
+    fn a_folder_or_missing_path_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = Options::default();
+        assert!(matches!(
+            analyze_file(dir.path(), &options),
+            Err(Error::NotAFile(_))
+        ));
+        assert!(matches!(
+            analyze_file(&dir.path().join("missing"), &options),
+            Err(Error::Read { .. })
+        ));
+    }
+
+    #[test]
+    fn hashes_cover_the_whole_file_even_past_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.txt");
+        std::fs::write(&path, b"abc").unwrap();
+        let options = Options {
+            max_bytes: 2,
+            ..Options::default()
+        };
+        let report = analyze_file(&path, &options).unwrap();
+        assert!(report.file.truncated);
+        assert_eq!(report.file.analyzed_bytes, 2);
+        assert_eq!(report.hashes.md5, "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(analyze_bytes("x", b"abc", &options).hashes, report.hashes);
+    }
+
+    #[test]
+    fn an_empty_file_gives_a_report() {
+        let report = analyze_bytes("empty.bin", b"", &Options::default());
+        assert_eq!(report.file.entropy, 0.0);
+        assert_eq!(report.score.value, 0);
+    }
+
+    #[test]
+    fn the_report_survives_a_json_round_trip() {
+        let report = analyze_bytes("a.txt", b"hello http://example.com/x", &Options::default());
+        let json = serde_json::to_string(&report).unwrap();
+        let back: Report = serde_json::from_str(&json).unwrap();
+        assert_eq!(serde_json::to_string(&back).unwrap(), json);
     }
 }

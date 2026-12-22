@@ -1,0 +1,640 @@
+//! Headers, sections, imports and the other parts of PE, ELF and Mach-O files.
+
+use crate::report::{Exports, ImportGroup, Imports, Overlay, Resources, Section, Structure};
+use goblin::mach::{Mach, MachO, SingleArch};
+use goblin::pe::options::{ParseMode, ParseOptions};
+use pelite::Wrap;
+use pelite::resources::Name;
+use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+/// Most names kept per import group and in the export list. Totals stay exact.
+const MAX_NAMES: usize = 1000;
+
+/// Shannon entropy in bits per byte: 0 is constant, 8 is random-looking.
+pub fn entropy(data: &[u8]) -> f64 {
+    if data.is_empty() {
+        return 0.0;
+    }
+    let mut counts = [0u64; 256];
+    for &b in data {
+        counts[b as usize] += 1;
+    }
+    let len = data.len() as f64;
+    let bits: f64 = counts
+        .iter()
+        .filter(|c| **c > 0)
+        .map(|c| {
+            let p = *c as f64 / len;
+            -p * p.log2()
+        })
+        .sum();
+    (bits.max(0.0) * 1000.0).round() / 1000.0
+}
+
+/// Returns `None` when the file is not a program Basira can take apart.
+pub fn parse(data: &[u8]) -> Option<Structure> {
+    // Damaged files are normal input here, so a parser crash must not end the scan.
+    catch_unwind(AssertUnwindSafe(|| {
+        if data.starts_with(b"MZ") {
+            parse_pe(data)
+        } else if data.starts_with(b"\x7fELF") {
+            parse_elf(data)
+        } else {
+            parse_mach(data)
+        }
+    }))
+    .ok()
+    .flatten()
+}
+
+fn slice(data: &[u8], offset: u64, size: u64) -> &[u8] {
+    let limit = |n: u64| usize::try_from(n).unwrap_or(usize::MAX).min(data.len());
+    &data[limit(offset)..limit(offset.saturating_add(size))]
+}
+
+fn permissions(read: bool, write: bool, execute: bool) -> String {
+    [(read, 'r'), (write, 'w'), (execute, 'x')]
+        .map(|(on, letter)| if on { letter } else { '-' })
+        .iter()
+        .collect()
+}
+
+fn parse_pe(data: &[u8]) -> Option<Structure> {
+    let mut options = ParseOptions::default().with_parse_mode(ParseMode::Permissive);
+    // Read separately below, so a bad resource or signature can't hide the rest.
+    options.parse_resources = false;
+    options.parse_attribute_certificates = false;
+    let mut warnings = Vec::new();
+    let pe = match goblin::pe::PE::parse_with_opts(data, &options) {
+        Ok(pe) => pe,
+        Err(first) => {
+            warnings.push(format!("Imports could not be read: {first}"));
+            let options = options.with_parse_imports(false).with_parse_tls_data(false);
+            goblin::pe::PE::parse_with_opts(data, &options).ok()?
+        }
+    };
+    let directories = &pe.header.optional_header.as_ref()?.data_directories;
+
+    let sections: Vec<Section> = pe
+        .sections
+        .iter()
+        .map(|s| {
+            let (offset, size) = (s.pointer_to_raw_data as u64, s.size_of_raw_data as u64);
+            let flags = s.characteristics;
+            Section {
+                name: s
+                    .name()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|_| String::from_utf8_lossy(&s.name).into_owned())
+                    .trim_end_matches('\0')
+                    .to_owned(),
+                virtual_address: s.virtual_address as u64,
+                virtual_size: s.virtual_size as u64,
+                file_offset: offset,
+                file_size: size,
+                entropy: entropy(slice(data, offset, size)),
+                permissions: permissions(
+                    flags & 0x4000_0000 != 0,
+                    flags & 0x8000_0000 != 0,
+                    flags & 0x2000_0000 != 0,
+                ),
+            }
+        })
+        .collect();
+
+    // The certificate table's "address" is a file offset, unlike every other table.
+    let certificate_at = directories
+        .get_certificate_table()
+        .filter(|d| d.virtual_address != 0 && d.size != 0)
+        .map(|d| d.virtual_address as u64);
+    let (resources, version_info) = pe_resources(data);
+    let timestamp = pe.header.coff_header.time_date_stamp;
+
+    Some(Structure {
+        kind: if pe.is_64 { "pe32+" } else { "pe32" }.to_owned(),
+        arch: Some(pe_arch(pe.header.coff_header.machine)),
+        is_library: pe.is_lib,
+        entry_point: pe.entry as u64,
+        image_base: Some(pe.image_base),
+        timestamp: Some(timestamp),
+        timestamp_utc: (timestamp != 0).then(|| utc(timestamp)),
+        libraries: unique(pe.libraries.iter().map(|l| (*l).to_owned())),
+        imports: group_imports(pe.imports.iter().map(|i| {
+            if i.name.is_empty() || i.name.starts_with("ORDINAL ") {
+                (i.dll, format!("#{}", i.ordinal))
+            } else {
+                (i.dll, i.name.to_string())
+            }
+        })),
+        exports: exports(pe.exports.iter().map(|e| e.name.unwrap_or("(no name)"))),
+        resources,
+        version_info,
+        overlay: overlay(data, &sections, certificate_at),
+        authenticode: Some(certificate_at.is_some()),
+        is_dotnet: directories
+            .get_clr_runtime_header()
+            .is_some_and(|d| d.virtual_address != 0 && d.size != 0),
+        sections,
+        warnings,
+    })
+}
+
+/// Data after the last section. A signature at the very end is not counted.
+fn overlay(data: &[u8], sections: &[Section], certificate_at: Option<u64>) -> Option<Overlay> {
+    let start = sections
+        .iter()
+        .filter(|s| s.file_size > 0)
+        .map(|s| s.file_offset + s.file_size)
+        .max()?;
+    let end = certificate_at
+        .filter(|at| *at >= start)
+        .unwrap_or(u64::MAX)
+        .min(data.len() as u64);
+    let size = end.checked_sub(start).filter(|size| *size > 0)?;
+    let bytes = slice(data, start, size);
+    // Padding in front of a signature is not hidden data.
+    if bytes.iter().all(|b| *b == 0) {
+        return None;
+    }
+    Some(Overlay {
+        offset: start,
+        size,
+        entropy: entropy(bytes),
+    })
+}
+
+fn pe_resources(data: &[u8]) -> (Resources, BTreeMap<String, String>) {
+    let mut summary = Resources::default();
+    let mut info = BTreeMap::new();
+    let Ok(file) = pelite::PeFile::from_bytes(data) else {
+        return (summary, info);
+    };
+    let resources = match file {
+        Wrap::T32(f) => pelite::pe32::Pe::resources(f),
+        Wrap::T64(f) => pelite::pe64::Pe::resources(f),
+    };
+    let Ok(resources) = resources else {
+        return (summary, info);
+    };
+    if let Ok(root) = resources.root() {
+        for entry in root.entries().take(MAX_NAMES) {
+            let label = match entry.name() {
+                Ok(Name::Id(id)) => resource_type(id),
+                Ok(name) => name.to_string(),
+                Err(_) => continue,
+            };
+            let count = match entry.entry() {
+                Ok(e) => e.dir().map_or(1, |d| d.entries().count()),
+                Err(_) => 0,
+            };
+            summary.total += count;
+            *summary.by_type.entry(label).or_default() += count;
+        }
+    }
+    if let Ok(version) = resources.version_info() {
+        for language in version.translation() {
+            version.strings(*language, |key, value| {
+                if !value.trim().is_empty() && info.len() < 64 {
+                    info.entry(key.to_owned())
+                        .or_insert_with(|| value.trim().chars().take(500).collect());
+                }
+            });
+        }
+    }
+    (summary, info)
+}
+
+fn resource_type(id: u32) -> String {
+    let name = match id {
+        1 => "cursor",
+        2 => "bitmap",
+        3 => "icon",
+        4 => "menu",
+        5 => "dialog",
+        6 => "string_table",
+        9 => "accelerator",
+        10 => "raw_data",
+        11 => "message_table",
+        12 => "cursor_group",
+        14 => "icon_group",
+        16 => "version",
+        23 => "html",
+        24 => "manifest",
+        _ => return format!("type_{id}"),
+    };
+    name.to_owned()
+}
+
+fn pe_arch(machine: u16) -> String {
+    match machine {
+        0x014c => "x86".into(),
+        0x8664 => "x64".into(),
+        0xaa64 => "arm64".into(),
+        0x01c0 | 0x01c2 | 0x01c4 => "arm".into(),
+        0x0200 => "ia64".into(),
+        other => format!("machine 0x{other:04x}"),
+    }
+}
+
+fn parse_elf(data: &[u8]) -> Option<Structure> {
+    use goblin::elf::{Elf, header, section_header as sh};
+    let options = goblin::options::ParseOptions::permissive();
+    let elf = Elf::parse_with_opts(data, &options).ok()?;
+    let sections = elf
+        .section_headers
+        .iter()
+        .filter(|s| s.sh_type != sh::SHT_NULL)
+        .map(|s| {
+            // .bss takes memory but no room in the file.
+            let size = if s.sh_type == sh::SHT_NOBITS {
+                0
+            } else {
+                s.sh_size
+            };
+            Section {
+                name: elf.shdr_strtab.get_at(s.sh_name).unwrap_or("").to_owned(),
+                virtual_address: s.sh_addr,
+                virtual_size: s.sh_size,
+                file_offset: s.sh_offset,
+                file_size: size,
+                entropy: entropy(slice(data, s.sh_offset, size)),
+                permissions: permissions(
+                    s.sh_flags & sh::SHF_ALLOC as u64 != 0,
+                    s.sh_flags & sh::SHF_WRITE as u64 != 0,
+                    s.sh_flags & sh::SHF_EXECINSTR as u64 != 0,
+                ),
+            }
+        })
+        .collect();
+    let symbol_name = |s: &goblin::elf::Sym| elf.dynstrtab.get_at(s.st_name).unwrap_or("");
+    let (imported, exported): (Vec<_>, Vec<_>) = elf
+        .dynsyms
+        .iter()
+        .filter(|s| !symbol_name(s).is_empty())
+        .partition(|s| s.is_import());
+    Some(Structure {
+        kind: "elf".into(),
+        arch: Some(
+            match elf.header.e_machine {
+                header::EM_386 => "x86",
+                header::EM_X86_64 => "x64",
+                header::EM_AARCH64 => "arm64",
+                header::EM_ARM => "arm",
+                header::EM_RISCV => "riscv",
+                header::EM_MIPS => "mips",
+                other => header::machine_to_str(other),
+            }
+            .to_owned(),
+        ),
+        // A position-independent program also counts as "shared", but names a loader.
+        is_library: elf.header.e_type == header::ET_DYN && elf.interpreter.is_none(),
+        entry_point: elf.entry,
+        sections,
+        libraries: unique(elf.libraries.iter().map(|l| (*l).to_owned())),
+        imports: group_imports(imported.iter().map(|s| ("", symbol_name(s).to_owned()))),
+        exports: exports(exported.iter().map(symbol_name)),
+        ..Structure::default()
+    })
+}
+
+fn parse_mach(data: &[u8]) -> Option<Structure> {
+    let magic = u32::from_be_bytes(data.get(..4)?.try_into().ok()?);
+    let thin = [0xfeed_face, 0xfeed_facf, 0xcefa_edfe, 0xcffa_edfe].contains(&magic);
+    // Java class files share the multi-processor magic, but use this field for a
+    // version number that is always 45 or more.
+    let fat = magic == 0xcafe_babe && u32::from_be_bytes(data.get(4..8)?.try_into().ok()?) < 45;
+    if !thin && !fat {
+        return None;
+    }
+    match Mach::parse_lossy(data).ok()? {
+        Mach::Binary(mach) => Some(mach_structure(data, &mach, 0)),
+        Mach::Fat(many) => {
+            let arches = many.arches().ok()?;
+            for (index, arch) in arches.iter().enumerate() {
+                if let Ok(SingleArch::MachO(mach)) = many.get(index) {
+                    let mut structure = mach_structure(data, &mach, arch.offset as u64);
+                    if arches.len() > 1 {
+                        structure.warnings.push(format!(
+                            "This file holds {} versions for different processors. Only the first is described.",
+                            arches.len()
+                        ));
+                    }
+                    return Some(structure);
+                }
+            }
+            None
+        }
+    }
+}
+
+fn mach_structure(data: &[u8], mach: &MachO, base: u64) -> Structure {
+    use goblin::mach::{constants::cputype, header};
+    let mut sections = Vec::new();
+    for segment in mach.segments.iter() {
+        let Ok(parts) = segment.sections() else {
+            continue;
+        };
+        for (s, _) in parts {
+            let offset = base + s.offset as u64;
+            // Zero-filled sections have no place in the file.
+            let size = if s.offset == 0 { 0 } else { s.size };
+            sections.push(Section {
+                name: format!("{},{}", s.segname().unwrap_or("?"), s.name().unwrap_or("?")),
+                virtual_address: s.addr,
+                virtual_size: s.size,
+                file_offset: offset,
+                file_size: size,
+                entropy: entropy(slice(data, offset, size)),
+                permissions: permissions(
+                    segment.initprot & 1 != 0,
+                    segment.initprot & 2 != 0,
+                    segment.initprot & 4 != 0,
+                ),
+            });
+        }
+    }
+    let imports = mach.imports().unwrap_or_default();
+    let exported = mach.exports().unwrap_or_default();
+    Structure {
+        kind: "mach-o".into(),
+        arch: Some(match mach.header.cputype() {
+            cputype::CPU_TYPE_X86 => "x86".into(),
+            cputype::CPU_TYPE_X86_64 => "x64".into(),
+            cputype::CPU_TYPE_ARM64 => "arm64".into(),
+            cputype::CPU_TYPE_ARM => "arm".into(),
+            other => format!("processor {other}"),
+        }),
+        is_library: mach.header.filetype == header::MH_DYLIB,
+        entry_point: mach.entry,
+        sections,
+        libraries: unique(
+            mach.libs
+                .iter()
+                .filter(|l| **l != "self")
+                .map(|l| (*l).to_owned()),
+        ),
+        imports: group_imports(
+            imports
+                .iter()
+                .map(|i| ("", i.name.trim_start_matches('_').to_owned())),
+        ),
+        exports: exports(exported.iter().map(|e| e.name.as_str())),
+        ..Structure::default()
+    }
+}
+
+fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    names
+        .filter(|n| seen.insert(n.to_ascii_lowercase()))
+        .collect()
+}
+
+fn exports<S: AsRef<str>>(names: impl Iterator<Item = S>) -> Exports {
+    let mut out = Exports::default();
+    for name in names {
+        out.total += 1;
+        if out.names.len() < MAX_NAMES {
+            out.names.push(name.as_ref().to_owned());
+        }
+    }
+    out
+}
+
+fn group_imports<'a>(imports: impl Iterator<Item = (&'a str, String)>) -> Imports {
+    let mut out = Imports::default();
+    for (library, name) in imports {
+        out.total += 1;
+        let list = out.groups.entry(import_group(library, &name)).or_default();
+        if list.len() < MAX_NAMES {
+            list.push(if library.is_empty() {
+                name
+            } else {
+                format!("{library}!{name}")
+            });
+        }
+    }
+    out
+}
+
+const INJECTION: &str = " createprocess createprocessasuser createprocesswithtoken \
+    createprocesswithlogon createremotethread createremotethreadex openprocess openthread \
+    virtualallocex virtualprotectex writeprocessmemory readprocessmemory queueuserapc \
+    setthreadcontext getthreadcontext suspendthread resumethread setwindowshookex winexec \
+    shellexecute shellexecuteex terminateprocess createtoolhelp32snapshot process32first \
+    process32next module32first module32next adjusttokenprivileges openprocesstoken \
+    enumprocesses ntunmapviewofsection zwunmapviewofsection ntwritevirtualmemory \
+    ntallocatevirtualmemory ntcreatethreadex rtlcreateuserthread ntmapviewofsection \
+    ntqueueapcthread fork vfork execve execvp execl execlp posix_spawn posix_spawnp system popen \
+    ptrace process_vm_writev kill ";
+const ANTI_DEBUG: &str = " isdebuggerpresent checkremotedebuggerpresent ntqueryinformationprocess \
+    zwqueryinformationprocess ntsetinformationthread outputdebugstring debugbreak \
+    debugactiveprocess ntqueryobject blockinput ";
+const FILE: &str = " createfile createfile2 readfile readfileex writefile writefileex deletefile \
+    copyfile copyfileex movefile movefileex replacefile findfirstfile findfirstfileex \
+    findnextfile findclose getfileattributes getfileattributesex setfileattributes getfilesize \
+    getfilesizeex setfilepointer setfilepointerex setendoffile createdirectory removedirectory \
+    gettemppath gettempfilename createfilemapping mapviewoffile unmapviewoffile flushfilebuffers \
+    lockfile lockfileex getfiletype setfiletime getdrivetype getlogicaldrives shfileoperation \
+    ntcreatefile ntreadfile ntwritefile open open64 openat read write close fopen fopen64 fread \
+    fwrite fclose unlink rename mkdir rmdir opendir readdir stat lstat chmod chown fseek ftell \
+    remove ";
+const NETWORK: &str = " socket connect bind listen accept send recv sendto recvfrom sendmsg \
+    recvmsg gethostbyname getaddrinfo freeaddrinfo getnameinfo inet_addr inet_pton inet_ntop \
+    inet_ntoa setsockopt getsockopt urldownloadtofile urldownloadtocachefile ";
+const NETWORK_LIBRARIES: &str = " ws2_32 wsock32 wininet winhttp urlmon dnsapi iphlpapi netapi32 \
+    mswsock websocket httpapi rasapi32 wldap32 ";
+const CRYPTO_LIBRARIES: &str = " bcrypt ncrypt crypt32 bcryptprimitives cryptsp ";
+const REGISTRY: &str = " ntopenkey ntsetvaluekey ntqueryvaluekey ntcreatekey ntdeletekey ";
+
+/// Sorts an imported function by what it is used for.
+pub fn import_group(library: &str, function: &str) -> ImportGroup {
+    use ImportGroup::*;
+    let lower = function.to_ascii_lowercase();
+    let library = library.to_ascii_lowercase();
+    let library = library
+        .rsplit_once('.')
+        .map_or(library.as_str(), |(stem, _)| stem);
+    // Windows functions come in A (ANSI) and W (wide) versions.
+    let plain = match function.as_bytes() {
+        [.., before, b'A' | b'W'] if before.is_ascii_lowercase() || before.is_ascii_digit() => {
+            &lower[..lower.len() - 1]
+        }
+        _ => lower.as_str(),
+    };
+    let listed = |list: &str, word: &str| !word.is_empty() && list.contains(&format!(" {word} "));
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| plain.starts_with(p));
+
+    if listed(ANTI_DEBUG, plain) {
+        AntiDebug
+    } else if listed(INJECTION, plain) {
+        ProcessInjection
+    } else if listed(NETWORK, plain) || listed(NETWORK_LIBRARIES, library) || starts(&["curl_"]) {
+        Network
+    } else if listed(CRYPTO_LIBRARIES, library)
+        || (library == "advapi32" && starts(&["crypt"]))
+        || starts(&["evp_", "aes_", "rsa_", "sha256_", "sha1_", "md5_", "ssl_"])
+    {
+        Crypto
+    } else if (starts(&["reg"])
+        && (library == "advapi32" || library.starts_with("api-ms-win-core-registry")))
+        || (library == "shlwapi" && starts(&["shreg"]))
+        || listed(REGISTRY, plain)
+    {
+        Registry
+    } else if listed(FILE, plain) {
+        File
+    } else {
+        Other
+    }
+}
+
+/// Seconds since 1970 as `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn utc(seconds: u32) -> String {
+    let (days, rest) = (seconds as i64 / 86_400, seconds % 86_400);
+    // Days-to-date conversion by Howard Hinnant's published method.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let day_of_era = z % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testfiles;
+
+    #[test]
+    fn entropy_range() {
+        assert_eq!(entropy(b""), 0.0);
+        assert_eq!(entropy(&[7; 100]), 0.0);
+        let all: Vec<u8> = (0..=255).collect();
+        assert_eq!(entropy(&all), 8.0);
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(utc(1_704_067_199), "2023-12-31T23:59:59Z");
+    }
+
+    #[test]
+    fn pe_parts_are_read() {
+        let data = testfiles::Pe {
+            imports: &[
+                (
+                    "KERNEL32.dll",
+                    &["CreateFileW", "WriteProcessMemory", "IsDebuggerPresent"],
+                ),
+                ("ADVAPI32.dll", &["RegSetValueExW", "CryptEncrypt"]),
+                ("WS2_32.dll", &["connect"]),
+                ("USER32.dll", &["MessageBoxW"]),
+            ],
+            overlay: b"extra data",
+            ..testfiles::Pe::default()
+        }
+        .build();
+        let s = parse(&data).unwrap();
+        assert_eq!((s.kind.as_str(), s.arch.as_deref()), ("pe32+", Some("x64")));
+        assert_eq!(s.entry_point, 0x1000);
+        assert_eq!(s.timestamp_utc.as_deref(), Some("2024-01-01T00:00:00Z"));
+        let layout: Vec<_> = s
+            .sections
+            .iter()
+            .map(|s| (s.name.as_str(), s.permissions.as_str()))
+            .collect();
+        assert_eq!(layout, [(".text", "r-x"), (".rdata", "r--")]);
+        assert_eq!(s.imports.total, 7);
+        for (group, expected) in [
+            (ImportGroup::File, "KERNEL32.dll!CreateFileW"),
+            (
+                ImportGroup::ProcessInjection,
+                "KERNEL32.dll!WriteProcessMemory",
+            ),
+            (ImportGroup::AntiDebug, "KERNEL32.dll!IsDebuggerPresent"),
+            (ImportGroup::Registry, "ADVAPI32.dll!RegSetValueExW"),
+            (ImportGroup::Crypto, "ADVAPI32.dll!CryptEncrypt"),
+            (ImportGroup::Network, "WS2_32.dll!connect"),
+            (ImportGroup::Other, "USER32.dll!MessageBoxW"),
+        ] {
+            assert_eq!(s.imports.groups[&group], [expected]);
+        }
+        assert_eq!(s.libraries.len(), 4);
+        let overlay = s.overlay.unwrap();
+        assert_eq!(overlay.size, 10);
+        assert_eq!(&data[overlay.offset as usize..], b"extra data");
+        assert_eq!(s.authenticode, Some(false));
+        assert!(!s.is_dotnet && !s.is_library);
+    }
+
+    #[test]
+    fn a_signature_is_seen_and_is_not_an_overlay() {
+        let data = testfiles::Pe {
+            certificate: true,
+            ..testfiles::Pe::default()
+        }
+        .build();
+        let s = parse(&data).unwrap();
+        assert_eq!(s.authenticode, Some(true));
+        assert!(s.overlay.is_none());
+    }
+
+    #[test]
+    fn elf_parts_are_read() {
+        let s = parse(&testfiles::elf()).unwrap();
+        assert_eq!((s.kind.as_str(), s.arch.as_deref()), ("elf", Some("x64")));
+        assert_eq!(s.entry_point, 0x40_0078);
+        assert!(!s.is_library);
+        let text = s.sections.iter().find(|s| s.name == ".text").unwrap();
+        assert_eq!(text.permissions, "r-x");
+        assert_eq!(s.authenticode, None);
+    }
+
+    #[test]
+    fn mach_o_parts_are_read_and_java_is_left_alone() {
+        let s = parse(&testfiles::mach_o()).unwrap();
+        assert_eq!(
+            (s.kind.as_str(), s.arch.as_deref()),
+            ("mach-o", Some("arm64"))
+        );
+        assert!(parse(b"\xca\xfe\xba\xbe\0\0\0\x41\0\0\0\0\0\0\0\0").is_none());
+    }
+
+    #[test]
+    fn damaged_programs_never_crash() {
+        let good = testfiles::Pe {
+            imports: &[("KERNEL32.dll", &["CreateFileW"])],
+            certificate: true,
+            ..testfiles::Pe::default()
+        }
+        .build();
+        for end in (0..good.len()).step_by(7) {
+            parse(&good[..end]);
+        }
+        for (file, step) in [(good, 3), (testfiles::elf(), 1), (testfiles::mach_o(), 1)] {
+            for at in (0..file.len()).step_by(step) {
+                let mut bad = file.clone();
+                bad[at] = 0xff;
+                parse(&bad);
+            }
+        }
+    }
+}
