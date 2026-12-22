@@ -144,3 +144,18 @@
 - "Send to another app" takes single files only.
 - Licences marked "usually" are the normal licence of a well-known library, not something read from the app.
 - An opened tab stays alive when another is chosen, so a slow answer isn't lost.
+
+## Phase 8, real benchmarks (2026-12-22)
+
+**Built:** `bench/run-bench.ps1`, `bench/yara_scan.py`, `bench/results.json` and the plain-English `bench/BENCHMARKS.md`.
+
+**Result:** the first look is about 2 times faster than `diec` plus Python `yara_x` (2.8 times on a 227 MB file). A full scan is 1.1 to 1.6 times faster, because capa decides its length. capa was stopped after 300 s on shell32.dll and Obsidian.exe, and took 7.6 GB of memory on the latter.
+
+**Tests:** no program code changed. The full run of `scripts/test.ps1` passed again: 135 passed, 0 failed.
+
+**Not measured:** an `.apk` (none on the laptop), the EICAR file (Defender blocked it at once), capa-rs and Kuna (not installed).
+
+**Choices made**
+- capa and REA got the same arguments as Basira gives them, so both sides do the same work.
+- Runs over 300 s are stopped and not repeated.
+- Memory is what the program and all its helpers had reserved together, measured with a Windows job object.
