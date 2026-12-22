@@ -3,8 +3,8 @@ vendor/
 node_modules/
 dist/
 *.node
-crates/node/index.js
-crates/node/index.d.ts
+crates/node/native.js
+crates/node/native.d.ts
 app/src-tauri/gen/
 .venv/
 __pycache__/

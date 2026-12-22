@@ -5,6 +5,7 @@ pub mod config;
 pub mod hashes;
 pub mod identify;
 pub mod report;
+pub mod scan;
 pub mod score;
 pub mod strings;
 pub mod structure;
@@ -41,6 +42,8 @@ pub enum Error {
     },
     #[error("{0} is not a regular file")]
     NotAFile(PathBuf),
+    #[error(transparent)]
+    Config(#[from] config::ConfigError),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -125,20 +128,6 @@ pub fn analyze_file(path: &Path, options: &Options) -> Result<Report> {
     {
         report.identity.is_electron = true;
     }
-    report.elapsed_ms = started.elapsed().as_millis() as u64;
-    Ok(report)
-}
-
-/// The first look plus every outside tool that suits the file.
-pub fn analyze_with_tools(
-    path: &Path,
-    options: &Options,
-    config: &Config,
-    deep: bool,
-) -> Result<Report> {
-    let started = Instant::now();
-    let mut report = analyze_file(path, options)?;
-    report.tools = tools::run_all(path, &report, config, deep, &|_| {});
     report.elapsed_ms = started.elapsed().as_millis() as u64;
     Ok(report)
 }

@@ -13,7 +13,7 @@
   "os": ["win32"],
   "cpu": ["x64"],
   "scripts": {
-    "build": "napi build --platform --release",
+    "build": "napi build --platform --release --js native.js --dts native.d.ts",
     "test": "node --test __test__/*.test.cjs"
   },
   "devDependencies": {

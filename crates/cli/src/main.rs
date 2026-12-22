@@ -1,14 +1,143 @@
-use clap::Parser;
+//! The `basira` command.
 
-/// Basira: a fast, read-only first look at any file.
+mod print;
+
+use basira_core::scan::Request;
+use basira_core::{RuleSet, tools};
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+/// Basira: a fast, read-only first look at any file. It never runs the file.
 #[derive(Parser)]
 #[command(name = "basira", version = basira_core::version())]
-struct Cli {}
+struct Cli {
+    /// Use this settings file instead of %APPDATA%\Basira\basira.toml
+    #[arg(long, global = true, value_name = "FILE")]
+    config: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
 
-fn main() {
-    Cli::parse();
-    println!(
-        "Basira {} is set up. The scan command arrives in phase 3.",
-        basira_core::version()
-    );
+#[derive(Subcommand)]
+enum Command {
+    /// Study one file
+    Scan {
+        file: PathBuf,
+        /// Print the full report as JSON
+        #[arg(long)]
+        json: bool,
+        /// Run the slow tools too (FLOSS, REA with Ghidra, Kuna)
+        #[arg(long, conflicts_with = "fast")]
+        deep: bool,
+        /// Only Basira's own first look, without outside tools
+        #[arg(long)]
+        fast: bool,
+        /// Folder with YARA rules, instead of the ones in the settings file. Can be repeated
+        #[arg(long, value_name = "DIR")]
+        rules: Vec<PathBuf>,
+    },
+    /// Show which outside tools are installed
+    Tools {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Work with YARA rules
+    Rules {
+        #[command(subcommand)]
+        command: RulesCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum RulesCommand {
+    /// Check that every rule in a folder works. Exits with 1 if one is broken
+    Check {
+        dir: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(code) => code,
+        Err(error) => {
+            print::error(&error.to_string());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let config = cli.config;
+    match cli.command {
+        Command::Scan {
+            file,
+            json,
+            deep,
+            fast,
+            rules,
+        } => {
+            let scan = Request {
+                deep: if fast {
+                    Some(false)
+                } else {
+                    deep.then_some(true)
+                },
+                tools: Some(!fast),
+                rules: (!rules.is_empty()).then_some(rules),
+                config,
+            }
+            .prepare()?;
+            if json {
+                let report = scan.run(&file, |_| {}, &|_| {})?;
+                print::json(&report)?;
+            } else {
+                let report = scan.run(
+                    &file,
+                    |report| {
+                        print::first_look(report);
+                        if scan.tools {
+                            print::tools_heading(scan.deep);
+                        }
+                    },
+                    &print::tool,
+                )?;
+                print::done(report.elapsed_ms);
+            }
+        }
+        Command::Tools { json } => {
+            let request = Request {
+                config,
+                ..Request::default()
+            };
+            let list = tools::status(&request.load_config()?);
+            if json {
+                print::json(&list)?;
+            } else {
+                list.iter().for_each(print::tool);
+            }
+        }
+        Command::Rules {
+            command: RulesCommand::Check { dir, json },
+        } => {
+            if !dir.is_dir() {
+                return Err(format!("{} is not a folder", dir.display()).into());
+            }
+            let set = RuleSet::load(&[dir], None);
+            if json {
+                print::json(&serde_json::json!({
+                    "rules": set.count,
+                    "broken": set.skipped,
+                }))?;
+            } else {
+                print::rules(&set);
+            }
+            if !set.skipped.is_empty() {
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }

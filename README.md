@@ -23,24 +23,89 @@ is installed, Basira also calls its command line for deeper results.
 
 Run these in PowerShell from this folder.
 
+Build Basira (once, and again after the code changes):
+
+```powershell
+cargo build --release
+```
+
+Study a file. It shows Basira's first look right away, then what the installed
+tools say:
+
+```powershell
+.\target\release\basira.exe scan C:\Windows\System32\notepad.exe
+```
+
+| Add | To |
+|---|---|
+| `--fast` | get only Basira's own first look, without other tools |
+| `--deep` | run the slow tools too (FLOSS, REA with Ghidra, Kuna) |
+| `--rules DIR` | use the YARA rules in that folder |
+| `--json` | get the full report, described in `docs/report-schema.md` |
+
+See which tools are installed:
+
+```powershell
+.\target\release\basira.exe tools
+```
+
+Check a folder of YARA rules for mistakes:
+
+```powershell
+.\target\release\basira.exe rules check C:\path\to\rules
+```
+
 Run every test (offline):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
 
-Run the command-line tool:
+### From Node.js
+
+Build it:
 
 ```powershell
-cargo run -p basira-cli -- --help
+npm.cmd run build -w crates/node
 ```
 
-Take a first look at a file, and ask the installed tools too (add `--deep` for
-the slow ones):
+Try it:
 
 ```powershell
-cargo run --release -p basira-core --example look -- C:\Windows\System32\notepad.exe --tools
+node -e "require('basira-core').analyzeFile('C:/Windows/System32/notepad.exe', { tools: false }).then(r => console.log(r.score))"
 ```
+
+It has `analyzeFile(path, options)`, `toolStatus(options)` and `version()`. The
+first two return promises. The options are `deep`, `tools`, `rules` and `config`.
+
+### From Python
+
+Build the wheel into `dist`:
+
+```powershell
+py -3.13 -m maturin build --release --manifest-path crates\python\Cargo.toml --out dist
+```
+
+Make a private Python environment and install it there (no download):
+
+```powershell
+py -3.13 -m venv .venv
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --no-index --find-links dist basira
+```
+
+Try it:
+
+```powershell
+.\.venv\Scripts\python.exe -c "import basira; print(basira.analyze_file('C:/Windows/System32/notepad.exe', {'tools': False})['score'])"
+```
+
+It has `analyze_file(path, options=None)`, `tool_status(options=None)` and
+`version()`, with the same options as Node.
+
+### Desktop app
 
 Open the desktop app in development mode:
 

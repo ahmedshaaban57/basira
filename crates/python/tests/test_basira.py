@@ -1,11 +1,55 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import basira
 
 
-class VersionTest(unittest.TestCase):
+class BasiraTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        self.config = self.write("empty.toml", "")
+
+    def write(self, name, text):
+        path = self.dir / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
     def test_version(self):
         self.assertEqual(basira.version(), "0.1.0")
+
+    def test_analyze_file_returns_a_dictionary(self):
+        path = self.write("عينة.txt", "http://example.com/page")
+        self.write("rule.yar", "rule Found { condition: true }")
+        options = {"tools": False, "config": self.config, "rules": [self.dir]}
+        for given in (path, str(path)):
+            report = basira.analyze_file(given, options)
+            self.assertEqual(report["schema_version"], "basira.report/1")
+            self.assertEqual(report["file"]["name"], "عينة.txt")
+            self.assertEqual(report["strings"]["counts"]["url"], 1)
+            self.assertEqual(report["yara"]["matches"][0]["rule"], "Found")
+            self.assertEqual(report["tools"], [])
+
+    def test_problems_raise_the_right_errors(self):
+        options = {"tools": False, "config": self.config}
+        with self.assertRaises(FileNotFoundError):
+            basira.analyze_file(self.dir / "missing.bin", options)
+        with self.assertRaises(OSError):
+            basira.analyze_file(self.dir, options)
+        with self.assertRaisesRegex(ValueError, "depe"):
+            basira.analyze_file(self.config, {"depe": True})
+        with self.assertRaises(ValueError):
+            basira.analyze_file(self.config, {"config": self.dir / "gone.toml"})
+
+    def test_tool_status_lists_every_tool(self):
+        # Named but missing, so no real program starts.
+        names = ["diec_path", "capa_path", "floss_path", "rea_path", "kuna_path"]
+        text = "[tools]\n" + "".join(f"{name} = 'Z:\\gone.exe'\n" for name in names)
+        tools = basira.tool_status({"config": self.write("gone.toml", text)})
+        self.assertEqual([t["tool"] for t in tools], ["die", "capa", "floss", "rea", "kuna"])
+        self.assertEqual({t["status"] for t in tools}, {"not_installed"})
 
 
 if __name__ == "__main__":

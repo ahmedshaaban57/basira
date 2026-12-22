@@ -88,17 +88,26 @@ impl Default for Search {
 }
 
 impl Config {
-    /// `BASIRA_CONFIG` can name another file.
     pub fn default_path() -> Option<PathBuf> {
-        if let Some(path) = std::env::var_os("BASIRA_CONFIG") {
-            return Some(path.into());
-        }
         std::env::var_os("APPDATA").map(|p| Path::new(&p).join("Basira").join("basira.toml"))
     }
 
-    /// Loads the user's settings. No file means default settings.
+    /// Loads the user's settings, or the file that `BASIRA_CONFIG` names.
+    /// No settings file means default settings.
     pub fn load() -> Result<Self, ConfigError> {
+        if let Some(path) = std::env::var_os("BASIRA_CONFIG") {
+            return Self::load_named(Path::new(&path));
+        }
         Self::default_path().map_or_else(|| Ok(Self::default()), |path| Self::load_from(&path))
+    }
+
+    /// Loads a file the user named, so it has to exist.
+    pub fn load_named(path: &Path) -> Result<Self, ConfigError> {
+        std::fs::metadata(path).map_err(|source| ConfigError::Read {
+            path: path.to_owned(),
+            source,
+        })?;
+        Self::load_from(path)
     }
 
     pub fn load_from(path: &Path) -> Result<Self, ConfigError> {

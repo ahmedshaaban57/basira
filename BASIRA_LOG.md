@@ -67,3 +67,18 @@
 - FLOSS runs with only `-j -q`, because its other options changed names between versions 3 and 4.
 - Tool answers don't change the risk score.
 - `BASIRA_CONFIG` can point to another settings file. `basira.local.toml` holds this laptop's paths and is not in git.
+
+## Phase 3, the three doors (2026-12-22)
+
+**Built:** the `basira` command (`scan`, `tools`, `rules check`), the Node package `basira-core` (`analyzeFile`, `toolStatus`, `version`) and the Python package `basira` (`analyze_file`, `tool_status`, `version`). All three go through `crates/core/src/scan.rs`, so they take the same options and use the same settings file. The README has commands to copy.
+
+**Tests:** the full run of `scripts/test.ps1` passed every step: 71 passed, 0 failed (core 56, cli 5, Node 4, Python 4, studio Rust 1, studio screen 1). The Python wheel was tested in a temporary environment.
+
+**Tried for real:** the README's scan, tools, rules check, Node and Python commands on notepad.exe and whoami.exe. With 3,154 YARA rules and three outside tools, whoami.exe took 24.8 s; the first look alone, without rules, took well under a second. `rules check` found 2,438 working and 5 broken rules in Detect It Easy's own rule folder.
+
+**Choices made**
+- `scan` shows the first look right away and adds tool answers as they arrive. `--fast` (not in the brief) skips the outside tools.
+- `rules check` exits with 1 when a rule is broken, so scripts can notice.
+- Text from files is cleaned before printing, because it could hold codes that control the terminal.
+- Node and Python get the report as JSON text from Rust and parse it, so all three doors show the same report. In Node, numbers above 2^53 (rare, some addresses) lose their last digits.
+- The trial program `look` from phases 1 and 2 is gone; `basira scan` replaces it.
