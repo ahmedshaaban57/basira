@@ -172,12 +172,68 @@ pub fn is_online_only(meta: &std::fs::Metadata) -> bool {
     attributes(meta) & (0x1000 | 0x4_0000 | 0x40_0000) != 0
 }
 
+/// What a person did with an app, such as visited websites and cookies. It says
+/// nothing about how the app is made, and it must never reach a report.
+fn is_private(folder: &Path) -> bool {
+    // Chromium's and Firefox's profiles.
+    folder.join("Local State").is_file()
+        || folder.join("cookies.sqlite").is_file()
+        || folder.join("places.sqlite").is_file()
+        || folder
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("User Data"))
+}
+
+/// The app's own package among those of others, such as `gems/tool-1.2/`.
+pub(crate) fn own_package<'a>(
+    paths: impl Iterator<Item = &'a str>,
+    names: &[String],
+) -> Option<String> {
+    let letters = |t: &str| -> String {
+        let t = t.to_ascii_lowercase();
+        t.chars().filter(char::is_ascii_alphanumeric).collect()
+    };
+    let names: Vec<String> = names
+        .iter()
+        .map(|n| letters(n))
+        .filter(|n| n.len() > 2)
+        .collect();
+    for path in paths {
+        let lower = path.to_ascii_lowercase();
+        for shelf in ["gems/gems/", "/site-packages/"] {
+            let Some(at) = lower.find(shelf) else {
+                continue;
+            };
+            let start = at + shelf.len();
+            let Some(end) = lower[start..].find('/') else {
+                continue;
+            };
+            let package = &lower[start..start + end];
+            let name = match package.rsplit_once('-') {
+                Some((name, version)) if version.starts_with(|c: char| c.is_ascii_digit()) => name,
+                _ => package,
+            };
+            if !package.ends_with(".dist-info") && names.contains(&letters(name)) {
+                return Some(lower[..start + end + 1].to_owned());
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> Vec<Entry> {
     let mut files = Vec::new();
     let (mut links, mut unreadable, mut online) = (0, 0, 0);
+    let mut private = 0;
     for entry in walkdir::WalkDir::new(folder)
         .follow_links(false)
         .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|e| {
+            let skip = e.depth() > 0 && e.file_type().is_dir() && is_private(e.path());
+            private += usize::from(skip);
+            !skip
+        })
     {
         let Ok(entry) = entry else {
             unreadable += 1;
@@ -211,6 +267,11 @@ pub(crate) fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> V
             size: meta.len(),
             online_only,
         });
+    }
+    if private > 0 {
+        notes.push(format!(
+            "Basira left out {private} folder(s) with personal data, such as a browser's history and cookies."
+        ));
     }
     if links > 0 {
         notes.push(format!(
@@ -511,11 +572,24 @@ pub(crate) fn bundled<'a>(paths: impl Iterator<Item = &'a str> + Clone) -> Vec<B
     let is_browser = paths
         .clone()
         .any(|p| BROWSERS.contains(&p.to_ascii_lowercase().as_str()));
-    for path in paths {
+    // Nor when all other programs only update it.
+    let is_alone = |folder: &str| {
+        !paths.clone().any(|p| {
+            let p = p.to_ascii_lowercase();
+            let name = file_name(&p);
+            let keeps_it = ["update", "crash", "setup", "install"];
+            name.ends_with(".exe")
+                && p.split_once('/').map(|s| s.0) != Some(folder)
+                && !keeps_it.iter().any(|k| name.contains(k))
+        })
+    };
+    for path in paths.clone() {
         let path = path.to_ascii_lowercase();
         let (folder, name, license) = match file_name(&path) {
             "chrome.dll" | "msedge.dll" if !is_browser => (
-                path.split_once('/').map(|p| p.0),
+                path.split_once('/')
+                    .map(|p| p.0)
+                    .filter(|folder| !is_alone(folder)),
                 "Chromium (a whole browser)",
                 "BSD-3-Clause and others",
             ),
@@ -598,7 +672,7 @@ pub(crate) fn is_common_library(name: &str) -> bool {
     STARTS.iter().any(|s| name.starts_with(s))
 }
 
-fn is_helper(name: &str) -> bool {
+pub(crate) fn is_helper(name: &str) -> bool {
     [
         "unins", "setup", "update", "crash", "elevate", "helper", "report", "squirrel",
     ]
@@ -819,6 +893,8 @@ mod tests {
         let folders: Vec<_> = found.iter().map(|b| b.folder.as_str()).collect();
         assert_eq!(folders, ["jre/", "browser/"]);
         assert!(bundled(["chrome.exe", "146.0/chrome.dll"].into_iter()).is_empty());
+        let updated = ["Browser/1.0/chrome.dll", "Browser/x.exe", "Up/XUpdate.exe"];
+        assert!(bundled(updated.into_iter()).is_empty());
 
         let dir = tempfile::tempdir().unwrap();
         let app = dir.path().join("Tool");
@@ -828,6 +904,32 @@ mod tests {
         let report = scan(&app, &Limits::default());
         assert_eq!(report.logic[0].path, "tool.jar");
         assert!(report.runtimes.iter().any(|r| r.name == "Java"));
+    }
+
+    #[test]
+    fn personal_data_is_never_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("Data");
+        std::fs::create_dir_all(profile.join("Default")).unwrap();
+        std::fs::write(profile.join("Local State"), "{}").unwrap();
+        std::fs::write(profile.join("Default/my bank.ico"), "x").unwrap();
+        std::fs::write(dir.path().join("browser.exe"), "x").unwrap();
+        let mut notes = Vec::new();
+        let files = walk(dir.path(), &Limits::default(), &mut notes);
+        assert_eq!(files.len(), 1);
+        assert!(notes[0].contains("personal data"));
+    }
+
+    #[test]
+    fn finds_the_apps_own_package() {
+        let paths = [
+            "bin/tool.exe",
+            "lib/gems/gems/json-2.1/a.rb",
+            "lib/gems/gems/tool-1.2.0/a.rb",
+        ];
+        let own = |name: &str| own_package(paths.iter().copied(), &[name.to_owned()]);
+        assert_eq!(own("Tool").as_deref(), Some("lib/gems/gems/tool-1.2.0/"));
+        assert_eq!(own("Other"), None);
     }
 
     #[test]

@@ -562,6 +562,9 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
                 out,
                 "- Its main program runs in a terminal, without a window of its own."
             );
+            if !study.parts.menus.is_empty() || study.parts.windows.len() > 2 {
+                line!(out, "- It also has a program with windows and menus.");
+            }
         }
         Some("window") => {
             line!(
@@ -571,6 +574,32 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
         }
         _ => {}
     }
+    // Nearly every app has menus and settings; few watch network traffic.
+    let special: Vec<&str> = study
+        .features
+        .iter()
+        .filter(|f| f.certainty == Certainty::Seen && super::features::is_special(&f.id))
+        .map(|f| f.name.as_str())
+        .collect();
+    if !special.is_empty() {
+        line!(
+            out,
+            "- Features it has that few other apps have: {}.",
+            special.join(", ")
+        );
+    }
+    if !study.parts.programs.is_empty() {
+        let list = study.parts.programs.iter().map(|p| p.name.as_str());
+        line!(out, "- Its programs: {}", hidden.names(list, 20));
+    }
+    if !study.parts.names.is_empty() {
+        let list = study.parts.names.iter().map(|p| p.name.as_str());
+        line!(
+            out,
+            "- Names of its own files and folders, the most telling first: {}",
+            hidden.names(list, 45)
+        );
+    }
     if !study.topics.is_empty() {
         let words = study.topics.iter().map(|t| t.word.as_str());
         line!(
@@ -579,13 +608,38 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
             hidden.names(words, 30)
         );
     }
+    if !study.orders.is_empty() {
+        let list = study.orders.iter().map(|p| p.name.as_str());
+        line!(
+            out,
+            "- What its buttons, menus or options say: {}",
+            hidden.names(list, 40)
+        );
+    }
     if !study.texts.is_empty() {
         line!(
             out,
             "\nSome of its own texts. They show what it does. Don't reuse the wording.\n"
         );
-        for text in study.texts.iter().take(35) {
+        for text in study.texts.iter().take(28) {
             line!(out, "- {}", hidden.code(&text.name));
+        }
+    }
+
+    let p = &study.parts;
+    if !p.windows.is_empty() || !p.menus.is_empty() {
+        line!(
+            out,
+            "\n## Its windows and menus\n\nLearn from them what people can do and which choices they have. Design my own windows, with fewer choices at first.\n"
+        );
+        // The ones with the most on them explain the app best.
+        let mut windows: Vec<_> = p.windows.iter().collect();
+        windows.sort_by_key(|w| std::cmp::Reverse(w.name.matches(", ").count()));
+        for part in p.menus.iter().take(12) {
+            line!(out, "- Menu {}", hidden.code(&part.name));
+        }
+        for part in windows.iter().take(20) {
+            line!(out, "- Window {}", hidden.code(&part.name));
         }
     }
 
@@ -687,6 +741,8 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
         "An empty file, a damaged one, a very large one, and names with spaces, Arabic letters or emoji.",
         "A full disk, a folder that can't be written to, and a file that another program holds open.",
         "The person cancels half-way, clicks twice, or closes the app during work. Nothing may be lost or half-written.",
+        "One bad item among many. The others go on, and at the end a list names each one that failed and why.",
+        "A file that is already there. Ask, keep both or skip, but never replace it silently. A new file gets its final name only when it is complete.",
         "The very first start without any data, and a start after an update with old data.",
     ] {
         line!(out, "- {case}");

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Rozma</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Rozma</h1>
+      <button id="add-files">Add files</button>
+      <button id="add-folder">Add a folder</button>
+      <button id="open">Open a ZIP</button>
+    </header>
+
+    <main>
+      <section id="start">
+        <p class="big">Drop files or a folder here to pack them.</p>
+        <p>Drop one ZIP file here to look inside it and unpack it.</p>
+      </section>
+
+      <section id="content" hidden>
+        <h2 id="title"></h2>
+        <div class="table">
+          <table>
+            <thead id="head"></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="more"></p>
+      </section>
+    </main>
+
+    <footer>
+      <div id="result" role="status" hidden></div>
+      <div id="working" hidden>
+        <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
+        <span id="now"></span>
+        <button id="stop">Stop</button>
+      </div>
+      <div id="pack-actions" hidden>
+        <button id="pack" class="main">Pack into a ZIP</button>
+        <button id="clear">Start again</button>
+      </div>
+      <div id="zip-actions" hidden>
+        <button id="unpack" class="main">Unpack</button>
+        <label>
+          If a file is already there
+          <select id="existing">
+            <option value="keep_both">keep both</option>
+            <option value="skip">leave the old one</option>
+            <option value="replace">replace it</option>
+          </select>
+        </label>
+        <button id="test">Test</button>
+        <button id="close">Close the ZIP</button>
+      </div>
+    </footer>
+  </body>
+</html>

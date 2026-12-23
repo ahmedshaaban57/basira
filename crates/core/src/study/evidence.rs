@@ -43,6 +43,8 @@ pub struct Found {
     pub libraries: BTreeMap<(String, Option<String>), Library>,
     pub parts: Parts,
     pub texts: Texts,
+    /// Names of the app's own files and folders.
+    pub paths: Vec<String>,
     /// Where the app says in its own words what it is.
     pub about: Vec<Part>,
     /// Licences from the lists of other people's packages that apps ship.
@@ -56,6 +58,7 @@ impl Found {
             self.library(library);
         }
         self.texts.merge(other.texts);
+        self.paths.extend(other.paths);
         self.notices.extend(other.notices);
         other
             .about
@@ -69,6 +72,11 @@ impl Found {
             registry,
             endpoints,
             formats,
+            // These are made at the end, from all sources together.
+            programs: _,
+            names: _,
+            windows,
+            menus,
         } = other.parts;
         let mine = &mut self.parts;
         for (to, from) in [
@@ -79,6 +87,8 @@ impl Found {
             (&mut mine.registry, registry),
             (&mut mine.endpoints, endpoints),
             (&mut mine.formats, formats),
+            (&mut mine.windows, windows),
+            (&mut mine.menus, menus),
         ] {
             from.into_iter().for_each(|part| add(to, part));
         }
@@ -199,7 +209,11 @@ impl<'a> Finder<'a> {
                 app_texts(source, &mut found);
             }
             Kind::Notice => notices(source.data, &mut found.notices),
-            Kind::Readme => found.about.extend(introduction(source)),
+            Kind::Readme => {
+                found.about.extend(introduction(source));
+                app_texts(source, &mut found);
+            }
+            Kind::Text => app_texts(source, &mut found),
             Kind::Program { .. } => {
                 self.text(source, &mut found);
                 self.program(source, &mut found);
@@ -214,6 +228,9 @@ impl<'a> Finder<'a> {
         // Every Electron app has Chromium's own language files.
         if lower.ends_with(".pak") || lower.contains("node_modules/") {
             return;
+        }
+        if !by_others(&lower) && found.paths.len() < 200_000 {
+            found.paths.push(path.to_owned());
         }
         for (feature, d) in self.definitions.iter().enumerate() {
             for clue in &d.files {
@@ -315,7 +332,23 @@ impl<'a> Finder<'a> {
             return;
         }
         if !by_others(name) {
-            found.texts.read(data, name, &mut HashSet::new());
+            let (windows, menus) = super::windows::read(data);
+            for (texts, list) in [
+                (windows, &mut found.parts.windows),
+                (menus, &mut found.parts.menus),
+            ] {
+                texts.iter().for_each(|text| {
+                    let part = Part {
+                        name: text.chars().take(700).collect(),
+                        ..Part::seen("", name)
+                    };
+                    add(list, part);
+                });
+            }
+        }
+        if !by_others(name) && !source.foreign {
+            let kind = (false, source.main);
+            found.texts.read_as(data, name, kind, &mut HashSet::new());
         }
         for item in &strings::extract(data, 5, 20_000).items {
             program_text(item.kind, &item.text, name, &mut found.parts);
@@ -344,8 +377,12 @@ fn by_others(path: &str) -> bool {
     [
         "/node_modules/",
         "/node_modules.asar.unpacked/",
-        "/extensions/",
+        "extensions/",
         "/plugins/",
+        "/gems/",
+        "/site-packages/",
+        "/share/man/",
+        "/share/doc/",
     ]
     .iter()
     .any(|folder| path.contains(folder))
@@ -353,13 +390,17 @@ fn by_others(path: &str) -> bool {
 
 /// Texts of the app's own code, not of the packages it brings along.
 fn app_texts(source: &Source, found: &mut Found) {
-    if by_others(&format!("{}/", source.name)) {
+    let is_help = matches!(source.kind, Kind::Readme | Kind::Text);
+    if source.foreign || !is_help && by_others(&format!("{}/", source.name)) {
         return;
     }
     // Many files start with the same licence, which counts once.
     let mut seen = HashSet::new();
     if source.inner.is_empty() {
-        found.texts.read(source.data, source.name, &mut seen);
+        let is_help = matches!(source.kind, Kind::Readme | Kind::Text);
+        found
+            .texts
+            .read_as(source.data, source.name, (is_help, source.main), &mut seen);
         return;
     }
     for (name, start, end) in &source.inner {

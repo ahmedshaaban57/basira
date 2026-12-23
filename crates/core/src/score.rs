@@ -40,7 +40,8 @@ static RISKY_COMMANDS: LazyLock<Vec<(Regex, &str, u32, &str)>> = LazyLock::new(|
             "It contains a command that weakens Windows security or clears its logs.",
         ),
         (
-            r"(?i)schtasks.*/create|\breg(?:\.exe)?\s+add.*\\run\b",
+            // Without a name or a program after it, it is only the words.
+            r"(?i)schtasks(?:\.exe)?\s.*/create\s+/[a-z]|schtasks(?:\.exe)?\s+/(?:tn|tr|sc|ru|rl|f)\b.*\s/create\b|\breg(?:\.exe)?\s+add.*\\run\b",
             "autostart_command",
             10,
             "It contains a command that makes something start by itself later.",
@@ -755,6 +756,11 @@ mod tests {
         // A tool that looks for such commands has them as patterns.
         let scanner = with(br"(?i)vssadmin.*delete|shadowcopy.*delete");
         assert_eq!(ids(&scanner), ["no_signature"]);
+        // A list of words to look for, and the real command.
+        let list = with(br#"strings = ["schtasks /create", "schtasks.exe /create"]"#);
+        assert_eq!(ids(&list), ["no_signature"]);
+        let task = with(b"schtasks.exe /create /tn Updater /tr C:\\x.exe\0");
+        assert!(ids(&task).contains(&"autostart_command"));
         // The start of a command that the program never finishes.
         assert_eq!(ids(&with(b"powershell.exe -E \0")), ["no_signature"]);
         assert!(ids(&with(b"powershell.exe -enc SQBFAFgA\0")).contains(&"encoded_powershell"));

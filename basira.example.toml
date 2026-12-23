@@ -45,7 +45,8 @@ model = 'qwen3.5:9b'
 # The exceptions are capa-rs and Kuna, which only run when they are named here.
 [tools]
 # diec_path = 'C:\Tools\die\diec.exe'
-# capa_path = 'C:\Tools\capa\capa.exe'
+# capa-x is a faster capa (https://github.com/Karib0u/capa-x) with its own rules.
+# capa_path = 'C:\Tools\capa-x\capa-x.exe'
 # capa_rs_path = 'C:\Tools\capa-rs\capa_cli.exe'
 # capa_rules = 'C:\Tools\capa-rules'
 # capa_signatures = 'C:\Tools\capa-sigs'

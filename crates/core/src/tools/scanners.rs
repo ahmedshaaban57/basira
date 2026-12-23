@@ -152,11 +152,12 @@ fn packed_files(text: &str) -> Option<(String, Value)> {
 
 // capa
 
+/// capa itself, or capa-x: the same rules and the same answers in a faster program.
 fn find_capa(config: &Config) -> Result<PathBuf, ToolReport> {
     find(
         "capa",
         config.tools.capa_path.as_ref(),
-        &["capa.exe", "capa.cmd"],
+        &["capa-x.exe", "capa-x.cmd", "capa.exe", "capa.cmd"],
         config,
     )
 }
@@ -189,6 +190,9 @@ pub fn capa(path: &Path, config: &Config, deep: bool) -> ToolReport {
         .parent()
         .is_some_and(|dir| dir.join("python.exe").is_file());
     let mut without_signatures = false;
+    let is_capa_x = program
+        .file_stem()
+        .is_some_and(|n| n.eq_ignore_ascii_case("capa-x"));
     if let Some(signatures) = &config.tools.capa_signatures {
         request = request.arg("-s").arg(signatures);
     } else if let (true, Ok(empty)) = (from_pip, &no_signatures) {
@@ -216,7 +220,7 @@ pub fn capa(path: &Path, config: &Config, deep: bool) -> ToolReport {
             Ok((
                 message,
                 json!({
-                    "engine": "capa",
+                    "engine": if is_capa_x { "capa-x" } else { "capa" },
                     "library_signatures": !without_signatures,
                     "capabilities": found,
                 }),
@@ -398,7 +402,11 @@ pub fn capa_status(config: &Config) -> ToolReport {
     let mut report = installed("capa", find_capa(config), |program| {
         let request = python(Run::new(program, config.timeout(false))).arg("--version");
         let text = execute("capa", &request).ok()?.text();
-        Some(text.trim().strip_prefix("capa ")?.to_owned())
+        let text = text.trim();
+        let version = text
+            .strip_prefix("capa ")
+            .or(text.starts_with("capa-x ").then_some(text));
+        Some(version?.to_owned())
     });
     let from_pip = report
         .program

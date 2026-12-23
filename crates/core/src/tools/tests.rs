@@ -138,6 +138,7 @@ fn capa_is_only_asked_about_large_files_in_a_deep_scan() {
     assert_eq!(ask(CAPA_LIMIT, false), Status::Ok);
     assert_eq!(ask(CAPA_LIMIT + 1, false), Status::Skipped);
     assert_eq!(ask(CAPA_LIMIT + 1, true), Status::Ok);
+    assert_eq!(ask(CAPA_NEVER + 1, true), Status::Skipped);
 }
 
 #[test]
@@ -262,6 +263,17 @@ fn capa_from_pip_gets_an_empty_signature_folder() {
     let report = scanners::capa(&lab.sample(), &lab.config, false);
     assert!(lab.args("capa").contains(" -s "));
     assert_eq!(report.data.unwrap()["library_signatures"], false);
+}
+
+#[test]
+fn capa_x_needs_no_signatures() {
+    let lab = Lab::new();
+    lab.tool("capa-x", CAPA, 0);
+    let report = scanners::capa(&lab.sample(), &lab.config, false);
+    assert!(!lab.args("capa-x").contains(" -s "));
+    let data = report.data.unwrap();
+    assert_eq!(data["engine"], "capa-x");
+    assert_eq!(data["library_signatures"], true);
 }
 
 #[test]

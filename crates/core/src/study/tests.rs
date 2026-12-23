@@ -176,6 +176,46 @@ fn a_prompt_leaves_out_the_name_of_the_studied_app() {
 }
 
 #[test]
+fn a_placeholder_from_the_store_is_called_that() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Notes.exe", &Pe::default().build());
+    write(
+        dir.path(),
+        "Microsoft.Apps.Stubs.dll",
+        &Pe::default().build(),
+    );
+    let report = scan(dir.path());
+    let study = study(Subject::Folder(&report), &[], false).unwrap();
+    assert!(study.unknowns.iter().any(|u| u.contains("placeholder")));
+}
+
+#[test]
+fn an_apps_own_package_says_what_it_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("Tool");
+    write(&app, "bin/tool.exe", &Pe::default().build());
+    let shelf = "lib/gems/gems/";
+    write(
+        &app,
+        &format!("{shelf}tool-1.0.0/README.md"),
+        b"# Tool\n\nTool keeps bees healthy with careful daily counting.\n",
+    );
+    write(
+        &app,
+        &format!("{shelf}json-2.0.0/README.md"),
+        b"# JSON\n\nJSON reads and writes structured text for Ruby programs.\n",
+    );
+    let report = scan(&app);
+    let study = study(Subject::Folder(&report), &[], false).unwrap();
+    assert!(
+        study.about.iter().any(|a| a.name.contains("bees")),
+        "{:?}",
+        study.about
+    );
+    assert!(study.about.iter().all(|a| !a.name.contains("Ruby")));
+}
+
+#[test]
 fn a_summary_is_always_short() {
     let dir = tempfile::tempdir().unwrap();
     let report = electron_app(&dir.path().join("Notes"));

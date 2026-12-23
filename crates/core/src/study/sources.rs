@@ -31,6 +31,8 @@ pub enum Kind {
     Notice,
     /// A short text in which the app introduces itself.
     Readme,
+    /// Help and settings that people can read.
+    Text,
 }
 
 pub struct Source<'a> {
@@ -42,6 +44,8 @@ pub struct Source<'a> {
     pub inner: Vec<(String, usize, usize)>,
     /// Another maker's library that the app ships.
     pub foreign: bool,
+    /// One of the app's own main programs.
+    pub main: bool,
 }
 
 impl Source<'_> {
@@ -92,6 +96,11 @@ pub fn visit_folder(
     let files = folder::walk(root, &folder::Limits::default(), &mut Vec::new());
     let electron = is_electron(report);
     let guests = Guests::new(report, &files);
+    let package = own_package(report, files.iter().map(|f| f.relative.as_str()));
+    let is_ours = |path: &str| {
+        let path = path.to_ascii_lowercase();
+        package.as_ref().is_none_or(|p| path.starts_with(p))
+    };
     let (mut left, mut skipped) = (MAX_ALL, 0);
     let mut chosen: Vec<(&str, &PathBuf, Kind)> = Vec::new();
     let mut large = Vec::new();
@@ -113,9 +122,20 @@ pub fn visit_folder(
         if guests.holds(&file.relative) || old.iter().any(|o| file.relative.starts_with(o)) {
             continue;
         }
-        let Some(kind) = choose(&file.relative, report, electron) else {
-            continue;
+        let inside = package.as_ref().and_then(|p| {
+            let path = file.relative.to_ascii_lowercase();
+            path.starts_with(p).then(|| &file.relative[p.len()..])
+        });
+        let name = inside.unwrap_or(&file.relative);
+        let kind = if inside.is_some() && name.ends_with(".rb") && !name.contains("test/") {
+            Some(Kind::Text)
+        } else {
+            choose(name, report, electron).or_else(|| choose(&file.relative, report, electron))
         };
+        let Some(kind) = kind else { continue };
+        if matches!(kind, Kind::Text | Kind::Readme) && !is_ours(&file.relative) {
+            continue;
+        }
         if file.online_only || file.size > MAX_FILE || file.size > left {
             skipped += 1;
             continue;
@@ -148,7 +168,10 @@ pub fn visit_folder(
                         None => shown,
                     };
                     visit(Source {
-                        foreign: guests.is_foreign(name),
+                        main: report.logic.iter().any(|l| l.path == *name),
+                        // Beside its own package, only its main program is the app.
+                        foreign: guests.is_foreign(name)
+                            || !is_ours(name) && !report.logic.iter().any(|l| l.path == *name),
                         ..source(&shown, *kind, &data)
                     });
                 }
@@ -156,6 +179,18 @@ pub fn visit_folder(
         });
     }
     Ok((files.into_iter().map(|f| f.relative).collect(), notes))
+}
+
+pub fn own_package<'a>(
+    report: &FolderReport,
+    paths: impl Iterator<Item = &'a str>,
+) -> Option<String> {
+    let mut names = vec![report.name.clone()];
+    names.extend(report.logic.iter().filter_map(|l| {
+        let file = l.path.rsplit('/').next()?;
+        Some(file.strip_suffix(".exe").unwrap_or(file).to_owned())
+    }));
+    folder::own_package(paths, &names)
 }
 
 /// Folders with older copies of an Electron app. Its updater keeps the last one.
@@ -293,6 +328,46 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
     if name.ends_with(".asar") {
         return Some(Kind::Web);
     }
+    // Windows Store apps keep the texts of their buttons in `.pri` files.
+    let is_help = [
+        "pri", "txt", "md", "rst", "man", "conf", "cfg", "ini", "yaml", "yml", "toml",
+    ];
+    let others = [
+        "node_modules/",
+        "/site-packages/",
+        "/lib/python",
+        "licenses/",
+        "/gems/",
+        "/plugins/",
+        "extensions/",
+        "/share/man/",
+        "/share/doc/",
+        "microsoft.system.package.metadata/",
+    ];
+    // The same texts again in other languages.
+    let in_languages = [
+        "lang/",
+        "langs/",
+        "languages/",
+        "locale/",
+        "locales/",
+        "translations/",
+    ];
+    let is_translation = in_languages
+        .iter()
+        .any(|f| path.starts_with(f) || path.contains(&format!("/{f}")));
+    if is_translation && !name.starts_with("en") && !path.contains("/en") {
+        return None;
+    }
+    if name == "appxmanifest.xml" {
+        return Some(Kind::Text);
+    }
+    if is_help.contains(&crate::identify::extension(name).as_str())
+        && depth <= 5
+        && !others.iter().any(|o| path.contains(o))
+    {
+        return Some(Kind::Text);
+    }
     let web = [".js", ".mjs", ".cjs", ".html", ".htm"];
     if web.iter().any(|end| name.ends_with(end)) {
         // Parts made by others say little about this app.
@@ -329,6 +404,7 @@ fn source<'a>(name: &'a str, kind: Kind, data: &'a [u8]) -> Source<'a> {
         data,
         inner,
         foreign: false,
+        main: false,
     }
 }
 
@@ -399,6 +475,7 @@ fn visit_archive(name: &str, data: &[u8], kind: Kind, visit: Visit) {
             data: &all,
             inner,
             foreign: false,
+            main: false,
         });
     }
 }

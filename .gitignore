@@ -12,3 +12,6 @@ __pycache__/
 basira.local.toml
 other-app/
 /capa.local.cmd
+/local-tools
+/prompt-test/the-prompt.md
+/prompt-test/rozma/gen/

@@ -160,7 +160,7 @@ answer can change the risk score, by at most 25 points.
 | Field | Type | Meaning |
 |---|---|---|
 | `tool` | text | `die`, `capa`, `rea`, `7zip` (setup files only), and in deep mode `rea_analyze`, `rea_managed` (.NET only), `floss`, `kuna` |
-| `status` | text | `ok`, `not_installed`, `timeout`, `failed` or `skipped` (capa in a normal scan of a file over 10 MB) |
+| `status` | text | `ok`, `not_installed`, `timeout`, `failed` or `skipped` (capa in a normal scan of a file over 10 MB, and always over 25 MB) |
 | `program` | text or null | The program that ran |
 | `version` | text or null | Its version, when known |
 | `message` | text | One plain sentence: a short summary, or what went wrong |
@@ -171,7 +171,7 @@ answer can change the risk score, by at most 25 points.
 What `data` holds:
 
 - `die`: `items`, each with `kind`, `name`, `version`, `info`, `text`, `file_type` and `guess` (true when Detect It Easy itself marks it as a guess).
-- `capa`: `engine` (`capa` or `capa-rs`), `library_signatures` (false when it ran without them) and `capabilities` with `name`, `namespace`, `attack`, `mbc` and `places`. capa-rs doesn't link techniques to single capabilities, so its `attack` and `mbc` lists sit next to `capabilities`.
+- `capa`: `engine` (`capa`, `capa-x` or `capa-rs`), `library_signatures` (false when it ran without them) and `capabilities` with `name`, `namespace`, `attack`, `mbc` and `places`. capa-rs doesn't link techniques to single capabilities, so its `attack` and `mbc` lists sit next to `capabilities`.
 - `rea`, `rea_analyze`: REA's own JSON, unchanged. When REA refuses a file, its explanation is kept here too.
 - `7zip`: `total` and `files`, the names inside a setup file made with NSIS or MSI. Nothing is unpacked.
 - `rea_managed`: `framework`, `references`, `resources`, `screens` and `types` of a .NET program.
@@ -243,9 +243,10 @@ Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `
 | `about` | Where the app says in its own words what it is |
 | `topics` | Words it uses far more often than ordinary programs do, each with `word` and `count` |
 | `texts` | Some of its own texts, chosen because they hold those words |
+| `orders` | What its buttons, menus or options say, found where many such texts stand together |
 | `stack` | What the app is built on, each with `name` and `why` |
 | `libraries` | Each with `name`, `version`, `license`, `kind` and `place`. Kind "Part of Windows" marks Windows's own DLLs |
-| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints` and `formats`. Each entry has `name`, `place` and `certainty` |
+| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints`, `formats`, `programs`, `names` (telling file and folder names), `windows` and `menus` (what is on them). Each entry has `name`, `place` and `certainty` |
 | `features` | Each with `id`, `name`, `about`, `build` (open tools to make your own), `check` (how to see that yours works), `certainty` and `evidence` (`kind`, `what`, `place`, `strong`) |
 | `unknowns` | Sentences about what Basira could not see, such as packed parts or missing tools |
 

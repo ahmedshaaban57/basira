@@ -2,6 +2,7 @@
 //! than ordinary programs do, and the sentences that hold those words.
 
 use super::{Part, Topic};
+use aho_corasick::AhoCorasick;
 use regex::bytes::Regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -10,6 +11,7 @@ const MAX_WORDS: usize = 60_000;
 const MAX_SENTENCES: usize = 60_000;
 pub const MOST_TOPICS: usize = 30;
 pub const MOST_TEXTS: usize = 45;
+pub const MOST_NAMES: usize = 60;
 
 /// How rare a word is in ordinary Windows files: 0 is everywhere, 9 is unknown.
 /// Made by `scripts/make_words.py`.
@@ -22,6 +24,60 @@ static RARITY: LazyLock<HashMap<&str, u8>> = LazyLock::new(|| {
         })
         .collect()
 });
+
+/// Hashes of rows of four words that libraries bring along, in order.
+/// Made by `crates/core/examples/make_common.rs`.
+static COMMON: &[u8] = include_bytes!("common.bin");
+
+/// Whether a library wrote this phrase, and not the app's own makers.
+fn is_from_a_library(words: &[String]) -> bool {
+    let (mut known, mut all) = (0, 0);
+    for hash in rows_of(words) {
+        all += 1;
+        known += usize::from(holds(COMMON, hash));
+    }
+    known * 2 >= all && all > 0
+}
+
+/// A number for each row of four words that holds at least one unusual word.
+fn rows_of(words: &[String]) -> impl Iterator<Item = u32> {
+    let rows = words.windows(4);
+    rows.filter(|row| row.iter().any(|w| rarity(w) >= 4))
+        .map(|row| fnv(&row.join(" ")))
+}
+
+/// All rows in a file, for the example that makes the list.
+#[doc(hidden)]
+pub fn rows(data: &[u8]) -> HashSet<u32> {
+    let mut found = HashSet::new();
+    for data in [data, &narrow(data)] {
+        for phrase in PHRASE.find_iter(data) {
+            found.extend(rows_of(&words(&String::from_utf8_lossy(phrase.as_bytes()))));
+        }
+    }
+    found
+}
+
+fn fnv(text: &str) -> u32 {
+    text.bytes().fold(0x811c_9dc5, |value, byte| {
+        (value ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// Looks up a number in a sorted list of little-endian numbers.
+fn holds(list: &[u8], wanted: u32) -> bool {
+    let at = |i: usize| u32::from_le_bytes(list[i * 4..i * 4 + 4].try_into().unwrap_or_default());
+    let (mut low, mut high) = (0, list.len() / 4);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        match at(middle).cmp(&wanted) {
+            std::cmp::Ordering::Equal => return true,
+            std::cmp::Ordering::Less => low = middle + 1,
+            std::cmp::Ordering::Greater => high = middle,
+        }
+    }
+    false
+}
 
 fn rarity(word: &str) -> u8 {
     RARITY.get(word).copied().unwrap_or(9)
@@ -134,11 +190,174 @@ const NO_TOPIC: [&str; 40] = [
     "herein",
 ];
 
+/// Three or more words in a row are language, not code.
+static PHRASE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u)[A-Za-z][A-Za-z'-]*(?: [A-Za-z][A-Za-z'-]*[,:;]?){2,40}")
+        .expect("built-in pattern is valid")
+});
+
+/// Subjects of libraries that very different apps bring along: error reports,
+/// message queues, storage engines, security and graphics. They still count, but
+/// only a little, because a tool for exactly that would also name them elsewhere.
+const LIBRARY_TALK: [&str; 46] = [
+    "sentry",
+    "telemetry",
+    "opentelemetry",
+    "span",
+    "lcp",
+    "vital",
+    "profiling",
+    "profiler",
+    "librdkafka",
+    "kafka",
+    "broker",
+    "rocksdb",
+    "compaction",
+    "memtable",
+    "sasl",
+    "kerberos",
+    "oauthbearer",
+    "toppar",
+    "partition",
+    "rebalance",
+    "grpc",
+    "protobuf",
+    "openssl",
+    "asn",
+    "certificate",
+    "cipher",
+    "x509",
+    "imds",
+    "aws",
+    "gcp",
+    "lambda",
+    "tensor",
+    "cuda",
+    "onnx",
+    "shader",
+    "glsl",
+    "webgpu",
+    "swapchain",
+    "texture",
+    "tokio",
+    "runtime",
+    "mutex",
+    "epoch",
+    "backoff",
+    "vercel",
+    "cloudflare",
+];
+
+/// Services that apps send their own errors and numbers to. Their packages bring
+/// long texts along, so a text that names one counts for less. In an app of such
+/// a service nearly every text does, which leaves their order as it was.
+const WATCHERS: [&str; 7] = [
+    "datadog",
+    "sentry",
+    "statsig",
+    "opentelemetry",
+    "launchdarkly",
+    "bugsnag",
+    "mixpanel",
+];
+
+/// The parts of a file, in blocks of this size, that belong to such a package.
+const BLOCK: usize = 32 * 1024;
+
+fn watched_blocks(data: &[u8], place: &str) -> HashSet<usize> {
+    static NAMES: LazyLock<AhoCorasick> = LazyLock::new(|| {
+        AhoCorasick::builder()
+            .ascii_case_insensitive(true)
+            .build(WATCHERS)
+            .expect("built-in names are valid")
+    });
+    // The service's own program: here the texts are what it is about.
+    if NAMES.is_match(place) {
+        return HashSet::new();
+    }
+    let mut counts: HashMap<usize, u32> = HashMap::new();
+    for hit in NAMES.find_iter(data) {
+        *counts.entry(hit.start() / BLOCK).or_default() += 1;
+    }
+    counts.retain(|_, count| *count >= 12);
+    counts.into_keys().collect()
+}
+
+/// Where a text stands, and whether people were meant to read it there.
+#[derive(Clone)]
+struct Home {
+    place: String,
+    is_help: bool,
+    is_main: bool,
+}
+
 /// What was read so far.
 #[derive(Default)]
 pub struct Texts {
     counts: HashMap<String, u32>,
-    sentences: HashMap<String, String>,
+    sentences: HashMap<String, Home>,
+    /// The part of each file where most buttons or options stand together.
+    orders: Vec<(usize, Vec<Part>)>,
+}
+
+/// Short texts such as "Export the selected rows". Menus, buttons and the help
+/// of a terminal program stand close together, while a library's are far apart.
+fn orders(data: &[u8], place: &str) -> Vec<(usize, Vec<Part>)> {
+    const NEAR: usize = 16 * 1024;
+    static ORDER: LazyLock<Regex> = LazyLock::new(|| {
+        // In some languages the next text follows without a space.
+        Regex::new(concat!(
+            r"(?-u)(?:Add|Analy[sz]e|Apply|Browse|Build|Calculate|Capture|Change|Check|Choose|Clean|Clear|Compare|Compress|",
+            r"Connect|Convert|Copy|Create|Decode|Delete|Detect|Disable|Discover|Display|Download|Draw|Dump|Edit|",
+            r"Enable|Execute|Export|Extract|Filter|Find|Generate|Hide|Import|Insert|Inspect|Install|Join|List|Load|",
+            r"Manage|Merge|Monitor|Move|Open|Pause|Play|Print|Publish|Record|Remove|Rename|Replay|Reset|Resume|Run|Save|Scan|",
+            r"Search|Select|Send|Set|Share|Show|Skip|Sort|Specify|Start|Stop|Switch|Sync|Train|Uninstall|Update|",
+            r"Upload|Use|Verify|View|Watch|Write)",
+            r"(?: (?:[a-z0-9][a-z0-9'/-]*|[A-Z][a-z]+|[A-Z]{2,6})){2,12}"
+        ))
+        .expect("built-in pattern is valid")
+    });
+    let mut seen = HashSet::new();
+    let found: Vec<(usize, &str)> = ORDER
+        .find_iter(data)
+        .filter(|hit| {
+            let before = hit.start().checked_sub(1).map(|i| data[i]);
+            before.is_none_or(|b| b != b' ' && !b.is_ascii_uppercase())
+        })
+        .filter_map(|hit| Some((hit.start(), std::str::from_utf8(hit.as_bytes()).ok()?)))
+        .filter(|(_, text)| {
+            text.len() <= 90 && is_telling(text) && !is_from_a_library(&words(text))
+        })
+        .filter(|(_, text)| seen.insert(*text))
+        .collect();
+    // A large app has many such places, each about something else.
+    let mut places: Vec<(usize, Vec<Part>)> = Vec::new();
+    let mut taken: Vec<std::ops::Range<usize>> = Vec::new();
+    while places.len() < 5 {
+        let (mut best, mut first) = (0..0, 0);
+        for last in 0..found.len() {
+            if taken.iter().any(|t| t.contains(&last)) {
+                first = last + 1;
+                continue;
+            }
+            while found[last].0 - found[first].0 > NEAR {
+                first += 1;
+            }
+            if last + 1 - first > best.len() {
+                best = first..last + 1;
+            }
+        }
+        if best.len() < 5 {
+            break;
+        }
+        let list = found[best.clone()].iter();
+        places.push((
+            best.len(),
+            list.map(|(_, t)| Part::seen(t, place)).collect(),
+        ));
+        taken.push(best);
+    }
+    places
 }
 
 impl Texts {
@@ -146,8 +365,14 @@ impl Texts {
         for (word, count) in other.counts {
             self.count(word, count);
         }
+        self.orders.extend(other.orders);
+        self.orders.sort_by(|a, b| {
+            let place = |o: &(usize, Vec<Part>)| o.1.first().map(|p| p.place.clone());
+            b.0.cmp(&a.0).then_with(|| place(a).cmp(&place(b)))
+        });
+        self.orders.truncate(6);
         for (sentence, place) in other.sentences {
-            self.sentence(sentence, &place);
+            self.sentence(sentence, place);
         }
     }
 
@@ -157,32 +382,59 @@ impl Texts {
         }
     }
 
-    fn sentence(&mut self, text: String, place: &str) {
+    fn sentence(&mut self, text: String, home: Home) {
         if self.sentences.len() < MAX_SENTENCES {
-            self.sentences.entry(text).or_insert_with(|| place.into());
+            self.sentences.entry(text).or_insert(home);
         }
     }
 
     /// Reads plain bytes and text with two bytes per letter.
     /// `seen` holds the phrases that were counted already.
     pub fn read(&mut self, data: &[u8], place: &str, seen: &mut HashSet<Vec<u8>>) {
-        self.plain(data, place, seen);
-        self.plain(&narrow(data), place, seen);
+        self.read_as(data, place, (false, false), seen);
     }
 
-    fn plain(&mut self, data: &[u8], place: &str, seen: &mut HashSet<Vec<u8>>) {
-        // Three or more words in a row are language, not code.
-        static PHRASE: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?-u)[A-Za-z][A-Za-z'-]*(?: [A-Za-z][A-Za-z'-]*[,:;]?){2,40}")
-                .expect("built-in pattern is valid")
-        });
+    /// Help and settings are written for people, so they count for more.
+    pub fn read_as(
+        &mut self,
+        data: &[u8],
+        place: &str,
+        (is_help, is_main): (bool, bool),
+        seen: &mut HashSet<Vec<u8>>,
+    ) {
+        let home = Home {
+            place: place.to_owned(),
+            is_help,
+            is_main,
+        };
+        if !is_help {
+            self.orders.extend(orders(data, place));
+        }
+        self.plain(data, &home, seen);
+        let narrow = narrow(data);
+        if !is_help {
+            self.orders.extend(orders(&narrow, place));
+        }
+        self.plain(&narrow, &home, seen);
+    }
+
+    fn plain(&mut self, data: &[u8], home: &Home, seen: &mut HashSet<Vec<u8>>) {
+        let by = match (home.is_help, home.is_main) {
+            (true, _) => 4,
+            (_, true) => 2,
+            _ => 1,
+        };
         static SENTENCE: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
                 r"(?-u)[A-Z][A-Za-z'-]*(?:[,;:]? [(]?[A-Za-z0-9][A-Za-z0-9'./%+-]*[)]?){2,26}[.!?:]?",
             )
             .expect("built-in pattern is valid")
         });
+        let watched = watched_blocks(data, &home.place);
         for phrase in PHRASE.find_iter(data) {
+            if watched.contains(&(phrase.start() / BLOCK)) {
+                continue;
+            }
             // The same text again says nothing new.
             if seen.contains(phrase.as_bytes()) {
                 continue;
@@ -190,13 +442,16 @@ impl Texts {
             seen.insert(phrase.as_bytes().to_vec());
             let text = String::from_utf8_lossy(phrase.as_bytes());
             let list = words(&text);
-            if !is_language(&list) || is_title(&text) {
+            if !is_language(&list) || is_title(&text) || is_from_a_library(&list) {
                 continue;
             }
             let unique: HashSet<String> = list.into_iter().collect();
-            unique.into_iter().for_each(|word| self.count(word, 1));
+            unique.into_iter().for_each(|word| self.count(word, by));
         }
         for hit in SENTENCE.find_iter(data) {
+            if watched.contains(&(hit.start() / BLOCK)) {
+                continue;
+            }
             let edge = |b: Option<&u8>| b.is_none_or(|b| !b.is_ascii_alphanumeric());
             let before = hit.start().checked_sub(1).and_then(|i| data.get(i));
             let after = data.get(hit.end());
@@ -206,10 +461,32 @@ impl Texts {
                 continue;
             }
             let text = String::from_utf8_lossy(hit.as_bytes()).into_owned();
-            if is_telling(&text) && is_language(&words(&text)) && !is_title(&text) {
-                self.sentence(text, place);
+            let list = words(&text);
+            if is_telling(&text)
+                && is_language(&list)
+                && !is_title(&text)
+                && !is_from_a_library(&list)
+            {
+                self.sentence(text, home.clone());
             }
         }
+    }
+
+    /// What its buttons, menus or options say, spread over the best places.
+    pub fn orders(&self) -> Vec<Part> {
+        let mut chosen: Vec<Part> = Vec::new();
+        for ((_, list), most) in self.orders.iter().zip([14, 8, 6, 5, 4, 3]) {
+            let step = list.len().div_ceil(most).max(1);
+            for part in list.iter().step_by(step) {
+                if !chosen
+                    .iter()
+                    .any(|c| c.name.eq_ignore_ascii_case(&part.name))
+                {
+                    chosen.push(part.clone());
+                }
+            }
+        }
+        chosen
     }
 
     /// Words the app uses often although ordinary programs don't.
@@ -235,28 +512,67 @@ impl Texts {
     fn weight(&self, word: &str) -> f64 {
         let count = f64::from(self.counts.get(word).copied().unwrap_or(0).max(1));
         let rarity = f64::from(rarity(word)) / 9.0;
-        rarity * rarity * count.ln_1p()
+        let talk = match word {
+            _ if WATCHERS.contains(&word) => 0.15,
+            _ if LIBRARY_TALK.contains(&word) => 0.35,
+            _ => 1.0,
+        };
+        rarity * rarity * count.ln_1p() * talk
     }
 
     /// Sentences that together cover the topics, the most telling first.
     pub fn choose(&self) -> Vec<Part> {
-        let mut list: Vec<(&String, &String, Vec<String>)> = self
+        let mut list: Vec<(&String, &Home, Vec<String>)> = self
             .sentences
             .iter()
-            .map(|(text, place)| {
+            .map(|(text, home)| {
                 let mut unique = words(text);
                 unique.sort();
                 unique.dedup();
-                (text, place, unique)
+                (text, home, unique)
             })
             .collect();
         // One word or name repeated by itself can't fill the list.
         let mut used: HashMap<&str, i32> = HashMap::new();
+        // And one file can't either.
+        let mut places: HashMap<&str, i32> = HashMap::new();
+        // Error messages mostly belong to libraries.
+        let kind = |text: &str, home: &Home| -> f64 {
+            const TROUBLE: [&str; 12] = [
+                "Fail",
+                "FAIL",
+                "Cannot",
+                "Could not",
+                "Can't",
+                "Error",
+                "ERROR",
+                "Warning",
+                "WARNING",
+                "Unable",
+                "Unknown",
+                "Not ",
+            ];
+            let trouble = TROUBLE.iter().any(|t| text.starts_with(t));
+            let from = match (home.is_help, home.is_main) {
+                (true, _) => 1.6,
+                (_, true) => 1.25,
+                _ => 1.0,
+            };
+            let lower = text.to_ascii_lowercase();
+            let watched = WATCHERS.iter().any(|w| lower.contains(w));
+            let from = if watched { from * 0.3 } else { from };
+            from * (if trouble { 0.6 } else { 1.0 })
+        };
         let base = |unique: &[String]| -> f64 {
             let sum: f64 = unique.iter().map(|w| self.weight(w)).sum();
             sum / (unique.len() as f64 + 3.0).sqrt()
         };
-        list.sort_by_cached_key(|s| (std::cmp::Reverse((base(&s.2) * 1e6) as u64), s.0));
+        list.sort_by_cached_key(|s| {
+            (
+                std::cmp::Reverse((base(&s.2) * kind(s.0, s.1) * 1e6) as u64),
+                s.0,
+            )
+        });
         list.truncate(3000);
         let mut chosen = Vec::new();
         while chosen.len() < MOST_TEXTS {
@@ -273,14 +589,19 @@ impl Texts {
             let best = list
                 .iter()
                 .enumerate()
-                .map(|(i, s)| (i, value(&s.2)))
+                .map(|(i, s)| {
+                    let same = places.get(s.1.place.as_str()).copied().unwrap_or(0);
+                    let fresh = 0.96f64.powi(same);
+                    (i, value(&s.2) * kind(s.0, s.1) * fresh)
+                })
                 .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
             let Some((index, value)) = best.filter(|b| b.1 > 0.2) else {
                 break;
             };
             let _ = value;
-            let (text, place, unique) = list.swap_remove(index);
-            chosen.push(Part::seen(text, place));
+            let (text, home, unique) = list.swap_remove(index);
+            chosen.push(Part::seen(text, &home.place));
+            *places.entry(&home.place).or_default() += 1;
             for word in &unique {
                 let key = self.counts.get_key_value(word.as_str());
                 if let Some((word, _)) = key {
@@ -292,7 +613,179 @@ impl Texts {
     }
 }
 
+fn is_build_mark(text: &str) -> bool {
+    let has = |f: fn(&u8) -> bool| text.as_bytes().iter().any(f);
+    let is_hex = text.len() >= 8 && text.bytes().all(|b| b.is_ascii_hexdigit());
+    // Not a word like `Settings` or `PlayList`: a capital late, or a digit.
+    let capitals = text.bytes().filter(u8::is_ascii_uppercase).count();
+    let is_mixed = text.len() == 8
+        && has(u8::is_ascii_lowercase)
+        && capitals > 0
+        && (has(u8::is_ascii_digit) || capitals > 2);
+    (is_hex && has(u8::is_ascii_digit)) || is_mixed
+}
+
+/// The names of files and folders that say most about the app, such as
+/// `voice_overlay`. Random names and names that every app has are left out.
+pub fn telling_names(paths: &[String]) -> Vec<Part> {
+    const DULL: [&str; 40] = [
+        "appxmanifest",
+        "appxmetadata",
+        "appxsignature",
+        "appxblockmap",
+        "codeintegrity",
+        "stub",
+        "index",
+        "main",
+        "app",
+        "resource",
+        "asset",
+        "locale",
+        "locales",
+        "readme",
+        "changelog",
+        "license",
+        "licence",
+        "copying",
+        "notice",
+        "version",
+        "config",
+        "setting",
+        "default",
+        "common",
+        "util",
+        "utils",
+        "helper",
+        "package",
+        "manifest",
+        "unins",
+        "uninstall",
+        "setup",
+        "update",
+        "updater",
+        "bin",
+        "lib",
+        "share",
+        "include",
+        "test",
+        "docs",
+    ];
+    let split = |name: &str| -> Vec<String> {
+        let mut spaced = String::new();
+        let mut small = false;
+        for c in name.chars() {
+            if c.is_ascii_uppercase() && small {
+                spaced.push(' ');
+            }
+            small = c.is_ascii_lowercase();
+            spaced.push(c);
+        }
+        words(&spaced)
+    };
+    // In how many places a word appears, and every name once.
+    let mut counts: HashMap<String, u32> = HashMap::new();
+    let mut names: HashMap<String, (&str, usize, Vec<String>)> = HashMap::new();
+    for path in paths {
+        let parts: Vec<&str> = path.split('/').collect();
+        for (depth, part) in parts.iter().enumerate() {
+            let is_file = depth + 1 == parts.len();
+            let name = match part.rsplit_once('.') {
+                Some((stem, _)) if is_file => stem,
+                _ => part,
+            };
+            // Pictures come in many sizes: `logo.scale-200_contrast-black`.
+            let sizes = [
+                ".targetsize-",
+                ".scale-",
+                ".contrast-",
+                ".theme-",
+                ".altform-",
+            ];
+            let name = match sizes.iter().filter_map(|s| name.find(s)).min() {
+                Some(at) if is_file => &name[..at],
+                _ => name,
+            };
+            // Build tools add a mark: `editor-DgG1z_Jc.js`, `main.b51a66c1b5.js`.
+            let name = match name.rfind(['-', '.']) {
+                Some(at) if is_file && is_build_mark(&name[at + 1..]) => &name[..at],
+                _ => name,
+            };
+            let digits = name.bytes().filter(u8::is_ascii_digit).count();
+            let list = split(name);
+            let dull = list.iter().all(|w| DULL.contains(&w.as_str()));
+            if !(3..=40).contains(&name.len()) || digits * 3 > name.len() || dull {
+                continue;
+            }
+            if let Some(known) = names.get_mut(&name.to_lowercase()) {
+                known.1 += 1;
+                continue;
+            }
+            list.iter()
+                .for_each(|w| *counts.entry(w.clone()).or_default() += 1);
+            names.insert(name.to_lowercase(), (path, 1, list));
+        }
+    }
+    let weight = |w: &String| {
+        let rarity = f64::from(rarity(w).min(8)) / 8.0;
+        rarity * f64::from(counts.get(w).copied().unwrap_or(1)).ln_1p()
+    };
+    let mut used: HashMap<String, i32> = HashMap::new();
+    let mut left: Vec<_> = names.into_iter().collect();
+    let base = |n: &(&str, usize, Vec<String>)| -> f64 {
+        // A folder that holds many files says more than one file.
+        let sum: f64 = n.2.iter().map(weight).sum();
+        sum / (n.2.len() as f64 + 1.0).sqrt() * (n.1 as f64 + 1.0).ln_1p().sqrt()
+    };
+    left.sort_by_cached_key(|n| (std::cmp::Reverse((base(&n.1) * 1e6) as u64), n.0.clone()));
+    left.truncate(2000);
+    let mut chosen = Vec::new();
+    while chosen.len() < MOST_NAMES {
+        let value = |n: &(&str, usize, Vec<String>)| {
+            let times: i32 = n.2.iter().map(|w| used.get(w).copied().unwrap_or(0)).sum();
+            base(n) * 0.6f64.powi(times)
+        };
+        let best = left
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (i, value(&n.1)))
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+        let Some((index, _)) = best.filter(|b| b.1 > 0.0) else {
+            break;
+        };
+        let (name, (path, _, list)) = left.remove(index);
+        chosen.push(Part::seen(&name, path));
+        for word in list {
+            *used.entry(word).or_default() += 1;
+        }
+    }
+    chosen
+}
+
 /// Text that isn't a licence, a programmer's note or somebody's name list.
+/// Small words that show the language of a text.
+fn is_english(text: &str) -> bool {
+    const ENGLISH: [&str; 30] = [
+        "the", "to", "of", "and", "this", "is", "with", "your", "you", "are", "not", "from", "can",
+        "was", "that", "it", "all", "when", "if", "into", "without", "or", "new", "only", "a",
+        "an", "has", "be", "by", "out",
+    ];
+    const OTHER: [&str; 66] = [
+        "og", "ikke", "som", "til", "av", "af", "het", "niet", "van", "een", "der", "die", "das",
+        "und", "nicht", "ist", "ein", "eine", "wird", "le", "les", "des", "est", "pas", "une",
+        "vous", "pour", "dans", "il", "di", "che", "della", "sono", "por", "para", "com", "uma",
+        "não", "una", "los", "las", "del", "el", "la", "que", "se", "och", "att", "inte", "är",
+        "den", "det", "med", "ei", "zijn", "voor", "op", "er", "nie", "jest", "az", "og", "et",
+        "ut", "auf", "mit",
+    ];
+    let lower = text.to_lowercase();
+    let (mut english, mut other) = (0, 0);
+    for word in lower.split(|c: char| !c.is_alphabetic()) {
+        english += usize::from(ENGLISH.contains(&word));
+        other += usize::from(OTHER.contains(&word));
+    }
+    other == 0 || english > other
+}
+
 fn is_telling(text: &str) -> bool {
     const NOISE: [&str; 22] = [
         "copyright",
@@ -323,7 +816,7 @@ fn is_telling(text: &str) -> bool {
     }
     let lower = text.to_ascii_lowercase();
     let letters = text.bytes().filter(u8::is_ascii_lowercase).count();
-    letters * 10 >= text.len() * 6 && !NOISE.iter().any(|n| lower.contains(n))
+    letters * 10 >= text.len() * 6 && !NOISE.iter().any(|n| lower.contains(n)) && is_english(text)
 }
 
 /// The two-byte text in a program, as plain bytes with a zero between pieces.
@@ -419,6 +912,114 @@ mod tests {
                 .keys()
                 .all(|s| !s.contains("Ltd") && !s.contains("Stock"))
         );
+    }
+
+    #[test]
+    fn texts_of_libraries_do_not_count() {
+        let mut texts = Texts::default();
+        let data = b"The provided password is incorrect for this torrent\0\
+            The app shows seven purple torrents beside a kitchen\0";
+        assert!(!is_from_a_library(&words(
+            "seven purple torrents beside a kitchen"
+        )));
+        // Words of the `zip` crate, which many programs contain.
+        let library = "provided password is incorrect";
+        assert!(
+            rows(b"\0The provided password is incorrect\0").len() < 9,
+            "{library}"
+        );
+        texts.read(data, "app.exe", &mut HashSet::new());
+        assert!(texts.sentences.keys().any(|s| s.contains("kitchen")));
+    }
+
+    #[test]
+    fn telling_names_come_from_the_apps_own_files() {
+        let paths = [
+            "app/PlaylistEditor.dll",
+            "app/images/logo.scale-200_contrast-black.png",
+            "app/AppxManifest.xml",
+            "app/config/settings.ini",
+        ]
+        .map(str::to_owned);
+        let names: Vec<String> = telling_names(&paths).into_iter().map(|p| p.name).collect();
+        assert!(
+            names
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case("PlaylistEditor")),
+            "{names:?}"
+        );
+        assert!(
+            names
+                .iter()
+                .all(|n| !n.contains("scale") && !n.contains("Manifest")),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn marks_of_build_tools_are_not_part_of_a_name() {
+        for mark in ["DgG1z_Jc", "b51a66c1b5", "6cca6c73cc2c59d9", "CgLEwzMX"] {
+            assert!(is_build_mark(mark), "{mark}");
+        }
+        for word in [
+            "Settings", "PlayList", "download", "deadbeef", "editor", "12",
+        ] {
+            assert!(!is_build_mark(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn texts_of_a_monitoring_package_come_after_the_apps_own() {
+        let mut data = Vec::new();
+        for text in [
+            "Update a specific incident dashboard of your Datadog organization",
+            "Send a message to the kitchen when the recipe is ready",
+        ] {
+            data.extend(text.as_bytes());
+            data.push(0);
+        }
+        let mut texts = Texts::default();
+        texts.read(&data, "app.exe", &mut HashSet::new());
+        let chosen = texts.choose();
+        assert!(chosen[0].name.contains("kitchen"), "{chosen:?}");
+    }
+
+    #[test]
+    fn a_monitoring_package_inside_an_app_is_left_out() {
+        let mut data = b"Send a message to the kitchen when it is ready\0".to_vec();
+        data.resize(BLOCK, 0);
+        for number in 0..20 {
+            data.extend(
+                format!("Datadog\0Delete the incident dashboard {number} for good\0").bytes(),
+            );
+        }
+        let read = |place: &str| {
+            let mut texts = Texts::default();
+            texts.read(&data, place, &mut HashSet::new());
+            texts.choose().iter().any(|t| t.name.contains("incident"))
+        };
+        assert!(!read("main.js"));
+        assert!(read("datadog-agent.exe"));
+    }
+
+    #[test]
+    fn menus_are_where_many_orders_stand_together() {
+        let mut data = b"Open the last file again\0".to_vec();
+        data.extend(vec![0; 40_000]);
+        for text in [
+            "Add a torrent file",
+            "Pause all torrents now",
+            "Remove the chosen torrents",
+            "Show the torrent folder",
+            "Set the upload limit",
+            "Create a new torrent",
+        ] {
+            data.extend(text.as_bytes());
+            data.push(0);
+        }
+        let (count, list) = orders(&data, "app.exe").remove(0);
+        assert_eq!((count, list.len()), (6, 6));
+        assert!(orders(b"Open the last file again\0", "app.exe").is_empty());
     }
 
     #[test]

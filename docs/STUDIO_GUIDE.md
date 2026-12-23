@@ -122,7 +122,7 @@ Nothing in the other app changes.
 | You see | Do this |
 |---|---|
 | "your antivirus blocked it" | Leave it. Basira doesn't work around your antivirus |
-| "Left out" beside capa | The file is over 10 MB. Press Deep scan if you need capa's answer |
+| "Left out" beside capa | The file is over 10 MB. Press Deep scan if you need capa's answer. Over 25 MB it is always left out, because it needs too much time and memory |
 | "Too slow" beside a tool | Raise the time limit in Settings, then scan again |
 | "This folder is no longer there" | The app was moved or removed. Add its new folder |
 | "Is it running?" after Ask your own AI | Start Ollama or Helper, then ask again |

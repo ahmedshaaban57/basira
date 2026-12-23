@@ -190,3 +190,20 @@ Ahmed said yes to all fixes from the audit. **What changed, the numbers and the 
 - 7-Zip only lists names. Unpacking would write a stranger's files to the disk.
 
 **Not done:** capa-x (about 20 MB) could make deep scans faster, but it is a download and its speed on Windows is unconfirmed.
+
+## A better prompt, capa-x and a first app (2026-12-23, evening)
+
+Ahmed asked for 20 of 20 in the prompt test on both sets, a lower score for Basira itself, an app built from a prompt, and a try of capa-x. Malware detection is not a goal of Basira. **What changed, the numbers and the limits:** `docs/RESULTS-2026-12-23.md` and `prompt-test/README.md`.
+
+**Tests:** 167 passed, 0 failed, and Rozma's own 8. The first full run stopped at two style warnings, which were fixed.
+
+**Not reached:** 20 of 20 on apps that were never seen before. It is 18 of 20.
+
+**Mistake found:** Basira read a browser's profile folder together with the app, so names of visited sites reached one local test prompt. It only went to the AI on this laptop and was overwritten. Profile folders are left out now.
+
+**Downloaded with Ahmed's yes:** capa-x 1.1.0, 19.6 MB, checksum and Defender checked.
+
+**Choices made**
+- Phrases of the Datadog package were cut out of the ChatGPT app, because no source of it is on this laptop. Only their hashes are kept.
+- Rozma uses only packages that were already here. It is a project of its own, not a part of Basira.
+- The prompt that Rozma was built from quotes 7-Zip, so it stays out of git (`prompt-test/the-prompt.md`).

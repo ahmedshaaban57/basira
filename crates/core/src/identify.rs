@@ -73,8 +73,12 @@ pub fn identify(name: &str, data: &[u8], structure: Option<&Structure>) -> Ident
 
 /// A setting that only Electron itself reads. Like the marks below it is stored
 /// in two pieces, so that Basira doesn't find its own list and mistake itself.
-static ELECTRON_MARK: LazyLock<Vec<u8>> =
-    LazyLock::new(|| ["ELECTRON_RUN", "_AS_NODE"].concat().into_bytes());
+/// `black_box` keeps the compiler from joining the pieces again, and the wrong
+/// order keeps them apart when they are stored side by side.
+static ELECTRON_MARK: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    let [end, start] = std::hint::black_box(["_AS_NODE", "ELECTRON_RUN"]);
+    [start, end].concat().into_bytes()
+});
 
 /// The name to show, then a text that compilers or frameworks always leave.
 static MARKS: LazyLock<Vec<(&str, Vec<u8>)>> = LazyLock::new(|| {

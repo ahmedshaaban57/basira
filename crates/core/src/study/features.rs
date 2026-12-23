@@ -84,6 +84,29 @@ pub fn load(own: Option<&Path>) -> Result<Vec<Definition>, ConfigError> {
     Ok(file.feature)
 }
 
+/// Features that make an app what it is.
+pub fn is_special(id: &str) -> bool {
+    const SPECIAL: [&str; 16] = [
+        "vpn",
+        "torrents",
+        "packet_capture",
+        "git",
+        "debugger",
+        "decompiler",
+        "citations",
+        "web_proxy",
+        "game_controllers",
+        "containers",
+        "feeds",
+        "email",
+        "calls",
+        "maps_location",
+        "text_in_images",
+        "remote_access",
+    ];
+    SPECIAL.contains(&id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -65,6 +65,9 @@ impl ToolReport {
 /// On larger files capa gave no answer within 5 minutes (see `bench`).
 const CAPA_LIMIT: u64 = 10 * 1024 * 1024;
 
+/// capa-x took 5.4 GB of memory for a program of 30 MB (see `bench`).
+const CAPA_NEVER: u64 = 25 * 1024 * 1024;
+
 /// Runs every tool that suits this file, at the same time. `on_done` is called
 /// as each one finishes. Tools that don't read this kind of file are left out.
 pub fn run_all(
@@ -89,6 +92,10 @@ pub fn run_all(
         jobs.push(Box::new(|| {
             if !deep && report.file.size > CAPA_LIMIT {
                 let why = "Left out, because capa needs many minutes and a lot of memory for a file this large. A deep scan asks it.";
+                return ToolReport::new("capa", Status::Skipped, why);
+            }
+            if report.file.size > CAPA_NEVER {
+                let why = "Left out, because capa needs more memory than most computers have for a file this large.";
                 return ToolReport::new("capa", Status::Skipped, why);
             }
             scanners::capa(path, config, deep)

@@ -296,6 +296,7 @@ build = "WebRTC, through the browser, webrtc-rs or LiveKit"
 check = "Two computers on different networks hear each other, and hanging up frees the microphone."
 libraries = ["simple-peer", "peerjs", "webrtc", "livekit-client", "mediasoup-client", "wrtc"]
 code = ["RTCPeerConnection"]
+symbols = ["webrtc::", "WebRtcVoice"]
 strings = ["stun:stun."]
 
 [[feature]]
@@ -359,7 +360,7 @@ id = "archives"
 name = "Compressed files"
 about = "It can open or make archives such as ZIP."
 build = "fflate, the zip crate, or 7-Zip as a separate program"
-check = "Packing and unpacking gives the same files back, names in Arabic survive, and a file can't be written outside the chosen folder."
+check = "Packing and unpacking gives the same files back, names in Arabic survive, and empty folders too. Test harmful archives as well: names with `..`, a drive letter, a colon or a device name such as NUL, links to other places, two files with the same name, and a file that unpacks to more than it promised. Nothing may be written outside the chosen folder. Windows' note that a file came from the internet stays on the unpacked files."
 libraries = ["jszip", "adm-zip", "fflate", "yauzl", "archiver", "zip", "7z", "7za", "zlib", "libarchive", "sharpcompress", "dotnetzip", "zstd"]
 dotnet = ["ZipArchive"]
 capa = ["decompress data"]

@@ -7,6 +7,10 @@ pub mod features;
 pub mod markdown;
 mod sources;
 mod texts;
+mod windows;
+
+#[doc(hidden)]
+pub use texts::rows;
 
 use crate::config::Config;
 use crate::folder::{self, FolderReport, Runtime, is_common_library};
@@ -50,6 +54,9 @@ pub struct Study {
     /// Some of its own texts, chosen because they hold those words.
     #[serde(default)]
     pub texts: Vec<Part>,
+    /// What its buttons, menus and options say.
+    #[serde(default)]
+    pub orders: Vec<Part>,
     /// Sentences about what Basira could not see.
     pub unknowns: Vec<String>,
 }
@@ -102,6 +109,18 @@ pub struct Parts {
     pub registry: Vec<Part>,
     pub endpoints: Vec<Part>,
     pub formats: Vec<Part>,
+    /// The app's programs with what their maker says about each one.
+    #[serde(default)]
+    pub programs: Vec<Part>,
+    /// Names of files and folders that say what the app is about.
+    #[serde(default)]
+    pub names: Vec<Part>,
+    /// What is on each built-in window, such as "Add to archive: OK (button)".
+    #[serde(default)]
+    pub windows: Vec<Part>,
+    /// What is in each menu, such as "File: Open, Save".
+    #[serde(default)]
+    pub menus: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +286,38 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
     }
     libraries.sort_by_key(|l| (l.kind == "Part of Windows", l.name.to_lowercase()));
     sort_parts(&mut found.parts);
+    let package = match subject {
+        Subject::Folder(report) => sources::own_package(report, names.iter().map(String::as_str)),
+        Subject::File(..) => None,
+    };
+    if let Some(package) = package {
+        let inside = |n: &String| {
+            let is_in = n.to_ascii_lowercase().starts_with(&package);
+            is_in.then(|| n[package.len()..].to_owned())
+        };
+        found.paths = names.iter().filter_map(inside).collect();
+    }
+    // Names of libraries say nothing about the app.
+    let bought: std::collections::HashSet<String> =
+        libraries.iter().map(|l| l.name.to_lowercase()).collect();
+    found.paths.retain(|path| {
+        let file = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+        let stem = file.rsplit_once('.').map_or(&*file, |s| s.0);
+        let is_dotnet = [
+            "system.",
+            "presentation",
+            "microsoft.extensions.",
+            "microsoft.web.",
+        ];
+        !bought.contains(stem)
+            && !bought.contains(&file)
+            && !folder::is_common_library(&file)
+            && !is_dotnet.iter().any(|d| file.starts_with(d))
+    });
+    found.parts.names = texts::telling_names(&found.paths);
+    if let Subject::Folder(report) = subject {
+        found.parts.programs = programs(report, &guests);
+    }
     Ok(Study {
         schema_version: SCHEMA_VERSION.to_owned(),
         basira_version: crate::version().to_owned(),
@@ -278,6 +329,7 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
         about: found.about,
         topics: found.texts.topics(),
         texts: found.texts.choose(),
+        orders: found.texts.orders(),
         unknowns: unknowns(subject, deep, notes, &guests),
     })
 }
@@ -304,6 +356,45 @@ fn merge_versions(list: Vec<Library>) -> Vec<Library> {
         }
     }
     merged.into_values().collect()
+}
+
+/// Programs that can be started, such as "VPNService.exe: Keeps the tunnel open".
+fn programs(report: &FolderReport, guests: &[folder::Bundled]) -> Vec<Part> {
+    let mut list: Vec<Part> = Vec::new();
+    for program in &report.programs {
+        let lower = program.path.to_ascii_lowercase();
+        let file = program.path.rsplit('/').next().unwrap_or(&program.path);
+        let own = lower.ends_with(".exe") && !guests.iter().any(|g| lower.starts_with(&g.folder));
+        if !own || lower.contains("node_modules/") || list.iter().any(|p| p.name.starts_with(file))
+        {
+            continue;
+        }
+        let text = match program.about.as_deref().map(str::trim) {
+            Some(about) if !about.is_empty() => format!("{file}: {about}"),
+            _ => file.to_owned(),
+        };
+        list.push(Part::seen(&text, &program.path));
+    }
+    let main: Vec<&String> = report.logic.iter().map(|l| &l.path).collect();
+    let main = |place: &String| main.contains(&place);
+    // The main program first, then the ones that say something.
+    list.sort_by_key(|p| {
+        (
+            !main(&p.place),
+            folder::is_helper(
+                &p.place
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_lowercase(),
+            ),
+            !p.name.contains(": "),
+            p.place.matches('/').count(),
+            p.name.to_lowercase(),
+        )
+    });
+    list.truncate(40);
+    list
 }
 
 /// What the makers wrote in the main program's own details.
@@ -418,6 +509,9 @@ fn sort_parts(parts: &mut Parts) {
     ] {
         list.sort_by_key(|p| (p.certainty == Certainty::Guessed, p.name.to_lowercase()));
     }
+    // These keep the order they have in their program.
+    parts.windows.sort_by(|a, b| a.place.cmp(&b.place));
+    parts.menus.sort_by(|a, b| a.place.cmp(&b.place));
 }
 
 fn collect(
@@ -807,6 +901,15 @@ fn unknowns(
         }
         Subject::Folder(report) => {
             report.notes.iter().for_each(|n| add(n.clone()));
+            let is_stub = |p: &folder::Program| p.path.ends_with("Microsoft.Apps.Stubs.dll");
+            let says_so = |p: &folder::Program| {
+                let about = p.about.as_deref().unwrap_or_default();
+                report.bytes < 5_000_000
+                    && (about.ends_with("Stub") || p.path.ends_with("Stub.exe"))
+            };
+            if report.programs.iter().any(|p| is_stub(p) || says_so(p)) {
+                add("This is only a small placeholder from the Microsoft Store. The app itself is not on this computer yet, so there is almost nothing to study. Open the app once, let it install, then study it again.".into());
+            }
             let packed = report.programs.iter().filter(|p| p.packed);
             (packed.map(|p| &*p.path).collect(), &report.tools)
         }

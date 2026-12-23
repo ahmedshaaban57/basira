@@ -1,0 +1,25 @@
+[package]
+name = "rozma"
+description = "Packs files into a ZIP and unpacks them again"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Ahmed Shaaban"]
+publish = false
+
+# A project of its own, not a part of Basira.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.13", features = ["custom-protocol"] }
+tauri-plugin-dialog = "2.9"
+tempfile = "3"
+walkdir = "2"
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
+
+[profile.release]
+strip = true
