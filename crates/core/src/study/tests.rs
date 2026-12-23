@@ -250,3 +250,84 @@ fn two_apps_side_by_side() {
     let text = markdown::comparison(&result);
     assert!(text.contains("| `ws` | 8.1.0 | 7.0.0 |"), "{text}");
 }
+
+const PROJECT: &[(&str, &str)] = &[
+    (
+        "Cargo.toml",
+        "[package]\nname = \"tidybox\"\ndescription = \"Sorts a crowded downloads folder.\"\nlicense = \"MIT\"\n[dependencies]\nnotify = \"8\"\n",
+    ),
+    (
+        "src/main.rs",
+        "//! Starts the sorter and waits for new files.\nmod rules;\nfn main() {\n    let folder = std::env::var(\"CROWDED_FOLDER\");\n    rules::apply_rules(folder);\n}\n",
+    ),
+    (
+        "src/rules.rs",
+        "//! Decides where a file belongs.\npub struct Rule;\npub fn apply_rules() {}\n",
+    ),
+    // What tools made or downloaded says nothing about the app.
+    (
+        "node_modules/x/index.js",
+        "new Tray(icon); desktopCapturer.getSources()",
+    ),
+];
+
+fn check_project(study: &Study) {
+    let project = study.project.as_ref().unwrap();
+    assert_eq!(project.license.as_deref(), Some("MIT"));
+    assert_eq!(project.languages[0].name, "Rust");
+    assert_eq!(project.starts[0].path, "src/main.rs");
+    assert!(study.libraries.iter().any(|l| l.name == "notify"));
+    assert!(feature(study, "file_watching").is_some());
+    assert!(feature(study, "tray_icon").is_none());
+    let about: Vec<_> = study.about.iter().map(|a| a.name.as_str()).collect();
+    assert!(
+        about.contains(&"Sorts a crowded downloads folder."),
+        "{about:?}"
+    );
+    let prompt = markdown::prompt(study, "");
+    for wanted in [
+        "How its source code is divided",
+        "Decides where a file belongs.",
+        "apply_rules",
+        "CROWDED_FOLDER",
+    ] {
+        assert!(prompt.contains(wanted), "{wanted}");
+    }
+}
+
+#[test]
+fn source_code_says_what_a_project_is_and_how_it_is_divided() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("tidybox");
+    for (name, text) in PROJECT {
+        write(&folder, name, text.as_bytes());
+    }
+    let list = features::load(None).unwrap();
+    let report = scan(&folder);
+    check_project(&study(Subject::Folder(&report), &list, false).unwrap());
+}
+
+#[test]
+fn a_zip_from_github_is_studied_like_the_project_inside() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, text) in PROJECT {
+        let name = format!("someone-tidybox-1a2b3c/{name}");
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(name, options).unwrap();
+        std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+    }
+    write(
+        dir.path(),
+        "tidybox-main.zip",
+        &zip.finish().unwrap().into_inner(),
+    );
+    let path = dir.path().join("tidybox-main.zip");
+    let report = analyze_file(&path, &Options::default()).unwrap();
+    let list = features::load(None).unwrap();
+    let study = study(Subject::File(&report, &path), &list, false).unwrap();
+    check_project(&study);
+    assert_eq!(study.facts.name, "tidybox-main.zip");
+    assert!(study.facts.description.starts_with("ZIP archive. Inside:"));
+    assert!(study.unknowns.iter().any(|u| u.contains("deleted")));
+}

@@ -82,23 +82,24 @@ static ELECTRON_MARK: LazyLock<Vec<u8>> = LazyLock::new(|| {
 
 /// The name to show, then a text that compilers or frameworks always leave.
 static MARKS: LazyLock<Vec<(&str, Vec<u8>)>> = LazyLock::new(|| {
-    [
-        ("Tauri (web pages in a Rust app)", "__TAURI_", "INTERNALS__"),
-        ("Qt", ".?AVQ", "Object@@"),
-        ("Qt", "_ZTI7Q", "Object"),
-        ("wxWidgets", ".?AVwx", "Window@@"),
+    // The end comes before the start, for the reason given above.
+    std::hint::black_box([
+        ("Tauri (web pages in a Rust app)", "INTERNALS__", "__TAURI_"),
+        ("Qt", "Object@@", ".?AVQ"),
+        ("Qt", "Object", "_ZTI7Q"),
+        ("wxWidgets", "Window@@", ".?AVwx"),
         (
             "MFC (Microsoft's classic window library)",
-            ".?AVC",
             "WinApp@@",
+            ".?AVC",
         ),
-        ("Go", "\u{ff} Go ", "buildinf:"),
-        ("Rust", "/rus", "tc/"),
-        ("Rust", "index.crates", ".io-"),
-        ("Delphi", "SOFTWARE\\Borland", "\\Delphi"),
-        ("AutoIt", "This is a third-party compiled", " AutoIt script"),
-    ]
-    .map(|(name, a, b)| {
+        ("Go", "buildinf:", "\u{ff} Go "),
+        ("Rust", "tc/", "/rus"),
+        ("Rust", ".io-", "index.crates"),
+        ("Delphi", "\\Delphi", "SOFTWARE\\Borland"),
+        ("AutoIt", " AutoIt script", "This is a third-party compiled"),
+    ])
+    .map(|(name, b, a)| {
         // The one mark that isn't plain text starts with the byte 0xff.
         let mut mark = Vec::new();
         for c in a.chars() {
@@ -157,8 +158,14 @@ fn detect(
     if data.starts_with(b"dex\n") {
         return (Format::Dex, "Android code file (DEX)".into());
     }
-    if data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06") {
-        return detect_zip(data);
+    if data.starts_with(b"PK\x03\x04")
+        || data.starts_with(b"PK\x05\x06")
+        || data.starts_with(b"Cr24")
+    {
+        return detect_zip(name, data);
+    }
+    if let Some(what) = crate::unpack::describe(name, data) {
+        return (Format::Other, what.into());
     }
     if is_msi(data) {
         return (Format::Msi, "Windows Installer package (MSI)".into());
@@ -188,11 +195,40 @@ fn detect(
     (Format::Other, description.into())
 }
 
-fn detect_zip(data: &[u8]) -> (Format, String) {
+fn detect_zip(name: &str, data: &[u8]) -> (Format, String) {
     if let Ok(archive) = zip::ZipArchive::new(std::io::Cursor::new(data)) {
         let has = |name| archive.index_for_name(name).is_some();
         if has("AndroidManifest.xml") {
             return (Format::Apk, "Android app (APK)".into());
+        }
+        let ending = extension(name);
+        let any = |fits: fn(&str) -> bool| archive.file_names().flatten().any(|n| fits(&n));
+        let kind = match () {
+            _ if data.starts_with(b"Cr24") => Some("Browser extension (CRX)"),
+            _ if ending == "xpi" => Some("Browser extension (XPI)"),
+            _ if ending == "vsix" || has("extension.vsixmanifest") => {
+                Some("Extension for VS Code or Visual Studio (VSIX)")
+            }
+            _ if has("AppxManifest.xml") => Some("Windows app package (MSIX)"),
+            _ if has("AppxMetadata/AppxBundleManifest.xml") => {
+                Some("Windows app package for several processors (MSIX bundle)")
+            }
+            _ if has("BundleConfig.pb") => Some("Android app bundle (AAB)"),
+            _ if any(|n| n.starts_with("Payload/") && n.contains(".app/")) => {
+                Some("iPhone or iPad app (IPA)")
+            }
+            _ if matches!(&*ending, "xapk" | "apks" | "apkm") => {
+                Some("Android app in several parts")
+            }
+            _ if any(|n| !n.contains('/') && n.ends_with(".nuspec")) => {
+                Some(".NET package (NuGet)")
+            }
+            _ if ending == "whl" => Some("Python package (wheel)"),
+            _ if has("WEB-INF/web.xml") || ending == "war" => Some("Java web app (WAR)"),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            return (Format::Zip, kind.into());
         }
         if has("META-INF/MANIFEST.MF") {
             return (Format::Zip, "Java archive (JAR, a ZIP file)".into());

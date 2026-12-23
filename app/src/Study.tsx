@@ -442,6 +442,7 @@ function ReportTab({ current }: { current: Case }) {
   const [texts, setTexts] = useState<{ prompt: string; helper: string } | null>(null)
   const [purpose, setPurpose] = useState('')
   const [copied, setCopied] = useState('')
+  const [app, setApp] = useState('')
   const [sent, setSent] = useState('')
   const { busy, error, ask } = useAsk()
   useEffect(() => {
@@ -503,28 +504,30 @@ function ReportTab({ current }: { current: Case }) {
         )}
       </section>
       {texts && <Helper text={texts.helper} />}
-      {current.kind === 'file' && (
-        <section>
-          <h3>Send to the other app</h3>
-          <p className="quiet">
-            Puts this report in Basira's own outbox folder for the other app. Nothing in the other app changes, and the file itself is
-            not sent.
-          </p>
-          <div className="row">
-            <button
-              onClick={() =>
-                api.sendToApp(current.id).then(
-                  (path) => setSent(`Saved as ${path}`),
-                  (e) => setSent(String(e)),
-                )
-              }
-            >
-              Send to the other app
-            </button>
-            <span role="status">{clean(sent)}</span>
-          </div>
-        </section>
-      )}
+      <section>
+        <h3>Send to another app</h3>
+        <p className="quiet">
+          Puts the report and blueprint in Basira's own outbox, in a folder with that app's name. The app must be made
+          to look there. The file you studied is not sent.
+        </p>
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            api.sendToApp(current.id, app).then(
+              (path) => setSent(`Saved as ${path}`),
+              (e) => setSent(String(e)),
+            )
+          }}
+        >
+          <label>
+            Name of the app{' '}
+            <input value={app} maxLength={40} required placeholder="For example: the other app" onChange={(e) => setApp(e.target.value)} />
+          </label>
+          <button>Send</button>
+          <span role="status">{clean(sent)}</span>
+        </form>
+      </section>
     </>
   )
 }

@@ -16,13 +16,34 @@ Add something to study in one of these ways:
 
 - **Drop** a file or a folder on the box at the top.
 - **Browse files** or **Browse folders**.
-- **Paste a link**: Basira first asks the site for the size. Nothing is downloaded until you press Download.
-- **Type a name**: looks in winget, npm, PyPI, crates.io, NuGet or GitHub releases. Again, you see the size first.
+- **Paste a link**, to a file or to a public GitHub project such as `https://github.com/owner/repo`. A project's link gets its source code. Basira first asks the site for the size. Nothing is downloaded until you press Download.
+- **Type a name**: looks in winget, npm, PyPI, crates.io, NuGet or GitHub. For a GitHub project you can pick its source code or a finished version. Again, you see the size first. GitHub can't tell the size of source code beforehand, so Basira shows how large the project is with its whole history, and asks for a second yes.
 
 To study an installed app, add its **folder**, not its shortcut. Many apps are in
-`C:\Program Files` or `C:\Users\<you>\AppData\Local\Programs`. A setup file mostly
-shows you the installer, because the app inside it is still packed. For NSIS and
-MSI setup files, Basira lists the names of the packed files if 7-Zip is installed.
+`C:\Program Files` or `C:\Users\<you>\AppData\Local\Programs`.
+
+## What Basira can study
+
+| Kind | What to add | What you get |
+|---|---|---|
+| Installed Windows app | Its folder | The most: programs, libraries, features and texts |
+| Source code, yours or open source | The project's folder, its ZIP, or its GitHub link | Languages, licence, libraries, where it starts, what each main file does, web addresses, database tables and options |
+| Browser extension | Its folder, `.crx` or `.xpi` | Its name, permissions, code and features |
+| Android app | `.apk`, `.apks`, `.xapk` or `.aab` | Permissions, screens, services and libraries |
+| Setup file | `.exe` made with NSIS, or `.msi` | The app inside, unpacked with 7-Zip. For other setup files, install the app and add its folder |
+| Windows package | `.msix` or `.appx` | The app inside |
+| Linux app | `.deb`, `.rpm` or `.AppImage` | The app inside. The last two need 7-Zip |
+| Mac or iPhone app | `.dmg`, `.pkg` or `.ipa` | The app inside, with fewer details than for Windows. The first two need 7-Zip |
+| Code package | `.whl`, `.crate`, `.gem`, `.tgz`, `.nupkg` or `.vsix` | Its code and libraries |
+| Archive | `.zip`, `.tar.gz`, `.7z`, `.rar` and others | Whatever is inside |
+
+Basira unpacks into a temporary folder, reads it there and deletes it. It never
+runs anything. The Folder map is for folders, so for a ZIP or package look at the
+Blueprint tab.
+
+In a project, Basira leaves out what tools made or downloaded, such as
+`node_modules`, `target` and `dist`, and says so. It reads the code as text and
+doesn't build it.
 
 Each thing you add is a **case** in the list on the left. The colour and the
 number show how much it deserves a closer look. Click × to remove a case. Your
@@ -46,7 +67,7 @@ Ghidra, FLOSS, Kuna) and can take many minutes.
 
 | Tab | What it shows | How to use it |
 |---|---|---|
-| Folder map | What the app runs on, and where its own logic probably is | Start with the files listed under "own logic" |
+| Folder map | What the app runs on, where its own logic probably is, and for source code its languages, licence and main files | Start with the files listed under "own logic" |
 | Programs | Every program in the folder, highest score first | Drop a single one into Basira to study it in full |
 | Code | REA's overview of the app, after a deep scan | For experts and AI helpers |
 
@@ -107,8 +128,9 @@ box, which you can change, and never a file. Without an address for Helper, the
 model in Ollama on this computer answers. An AI can be wrong, so check its answer
 against the other tabs.
 
-**Send to another app** (files only) puts the report in `%LOCALAPPDATA%\Basira\outbox\other-app`.
-Nothing in the other app changes.
+**Send to another app** asks for the app's name and puts the report and the
+blueprint in `%LOCALAPPDATA%\Basira\outbox`, in a folder with that name. The other
+app must be made to look there. `docs/CONNECT.md` explains it and other ways.
 
 ## Settings
 

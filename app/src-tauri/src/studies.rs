@@ -256,14 +256,23 @@ pub fn save_comparison(store: &Store, a: &str, b: &str, into: &Path) -> Result<P
     )
 }
 
-/// Leaves a file's report in Basira's own outbox. the other app's folders are not touched.
-pub fn send_to_app(store: &Store, id: &str) -> Result<PathBuf> {
-    let open = Open::new(store, id)?;
-    let Some(report) = &open.details.report else {
-        return Err("the other app works with single files, so a folder can't be sent.".into());
-    };
+/// Leaves a report and blueprint in Basira's own outbox, in a folder with the
+/// other app's name. That app can fetch it there; nothing of it is touched.
+pub fn send_to_app(store: &Store, id: &str, app: &str) -> Result<PathBuf> {
+    let app = app.trim();
+    let is_plain = |c: char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_');
+    if app.is_empty() || app.chars().count() > 40 || !app.chars().all(is_plain) {
+        return Err("Write the app's name with letters, numbers, spaces or dashes only.".into());
+    }
+    let study = get(store, id)?;
+    let details = store.details(id)?;
+    let report = match (&details.report, &details.folder) {
+        (Some(report), _) => serde_json::to_value(report),
+        (_, folder) => serde_json::to_value(folder),
+    }
+    .map_err(|e| e.to_string())?;
     let root = store.root().parent().ok_or("There is no place for it.")?;
-    let folder = root.join("outbox").join("other-app");
+    let folder = root.join("outbox").join(app.to_lowercase());
     fs::create_dir_all(&folder).map_err(|e| explain(&e))?;
     let path = folder.join(format!("{id}.json"));
     let created = SystemTime::now()
@@ -272,8 +281,9 @@ pub fn send_to_app(store: &Store, id: &str) -> Result<PathBuf> {
     let content = serde_json::json!({
         "schema_version": "basira.outbox/1",
         "created": created,
-        "source": open.details.case.source,
+        "source": details.case.source,
         "report": report,
+        "blueprint": study,
     });
     write_json(&path, &content)?;
     Ok(path)
@@ -330,14 +340,24 @@ mod tests {
     }
 
     #[test]
-    fn app_gets_a_file_in_basiras_own_outbox() {
+    fn any_app_gets_a_file_in_basiras_own_outbox() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().join("cases")).unwrap();
-        let id = case(&store, dir.path(), "a.js", "hello");
-        let path = send_to_app(&store, &id).unwrap();
-        assert_eq!(path, dir.path().join(format!("outbox/other-app/{id}.json")));
-        let sent: serde_json::Value = read_json(&path).unwrap();
-        assert_eq!(sent["report"]["hashes"]["sha256"], id);
+        let id = case(&store, dir.path(), "a.js", "autoUpdater.checkForUpdates()");
+        for (name, folder) in [
+            ("the other app", "other-app"),
+            (" My app-2 ", "my app-2"),
+            ("تطبيقي", "تطبيقي"),
+        ] {
+            let path = send_to_app(&store, &id, name).unwrap();
+            assert_eq!(path, dir.path().join(format!("outbox/{folder}/{id}.json")));
+            let sent: serde_json::Value = read_json(&path).unwrap();
+            assert_eq!(sent["report"]["hashes"]["sha256"], id);
+            assert_eq!(sent["blueprint"]["schema_version"], "basira.blueprint/2");
+        }
+        for name in ["", "  ", "..", "a/b", "a\\b", "C:", "x.", &"a".repeat(41)] {
+            assert!(send_to_app(&store, &id, name).is_err(), "{name}");
+        }
     }
 
     #[test]

@@ -25,8 +25,8 @@ export function LinkForm({ onCase }: Props) {
         <input
           autoFocus
           className="wide"
-          aria-label="Link to a file"
-          placeholder="https://example.com/setup.exe"
+          aria-label="Link to a file or a GitHub project"
+          placeholder="https://example.com/setup.exe or https://github.com/owner/repo"
           value={link}
           onChange={(e) => {
             setLink(e.target.value)
@@ -200,6 +200,7 @@ function OfferBox({ offer, onCase }: { offer: Offer } & Props) {
           : 'There is no checksum for this file, so Basira cannot check that it is the original.'}{' '}
         It is saved as a read-only copy and never run.
       </p>
+      {offer.hint && <p className="quiet">{clean(offer.hint)}</p>}
       {busy ? (
         <div className="row">
           <p role="status" className="working">

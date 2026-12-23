@@ -45,3 +45,15 @@ test('toolStatus lists every tool', async () => {
   assert.deepEqual(list.map((t) => t.tool), ['die', 'capa', 'floss', 'rea', 'kuna'])
   assert.ok(list.every((t) => t.status === 'not_installed'))
 })
+
+test('blueprint and compare work on a folder', async () => {
+  const app = path.join(dir, 'app')
+  fs.mkdirSync(app)
+  fs.writeFileSync(path.join(app, 'main.js'), 'autoUpdater.checkForUpdates()')
+  const options = { tools: false, config }
+  const made = await basira.blueprint(app, { ...options, about: 'It keeps my notes' })
+  assert.ok(made.features.some((f) => f.id === 'auto_update'))
+  assert.match(made.prompt, /It keeps my notes/)
+  assert.equal((await basira.compare(app, app, options)).schema_version, 'basira.compare/1')
+  await assert.rejects(basira.blueprint(path.join(dir, 'gone'), options), /could not read/)
+})

@@ -436,6 +436,7 @@ name = "basira-core"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "flate2",
  "goblin",
  "infer",
  "lief",

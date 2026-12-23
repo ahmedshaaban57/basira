@@ -173,7 +173,7 @@ What `data` holds:
 - `die`: `items`, each with `kind`, `name`, `version`, `info`, `text`, `file_type` and `guess` (true when Detect It Easy itself marks it as a guess).
 - `capa`: `engine` (`capa`, `capa-x` or `capa-rs`), `library_signatures` (false when it ran without them) and `capabilities` with `name`, `namespace`, `attack`, `mbc` and `places`. capa-rs doesn't link techniques to single capabilities, so its `attack` and `mbc` lists sit next to `capabilities`.
 - `rea`, `rea_analyze`: REA's own JSON, unchanged. When REA refuses a file, its explanation is kept here too.
-- `7zip`: `total` and `files`, the names inside a setup file made with NSIS or MSI. Nothing is unpacked.
+- `7zip`: `total` and `files`, the names inside a setup file made with NSIS or MSI. `scan` unpacks nothing; `blueprint` does, into a temporary folder.
 - `rea_managed`: `framework`, `references`, `resources`, `screens` and `types` of a .NET program.
 - `floss`: `stack_strings`, `tight_strings` and `decoded_strings`, as FLOSS wrote them.
 - `kuna`: `mode`, `file_size`, `functions` (`name`, `address`, `size`) and `entry_point` with the decompiled `code`.
@@ -226,11 +226,25 @@ Basira Studio makes this for a folder. `schema_version` is `basira.folder/1`. Pa
 | `kinds` | Files by kind, each with `name`, `files` and `bytes`, largest first |
 | `programs` | Every program that was studied, highest score first |
 | `logic` | Up to 3 files that probably hold the app's own logic, each with `points` and `reasons` |
+| `project` | What the source code says, or `null` when the folder is no project. See below |
+| `card` | How the app introduces itself to the system: `name`, `about` and `place`, or `null` |
 | `tools` | REA's answers about the whole app and its main .NET program, only in deep mode. Same layout as in a file report |
 | `notes` | Sentences about what was skipped, such as links, online-only files or limits |
 | `elapsed_ms` | How long it took |
 
 Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `level`, `reason` (the sentence behind most of the score), `packed`, `signed` (`null` when signing doesn't apply), `company`, `product`, `version`, `is_dotnet`, `is_pyinstaller`, `about` (what its maker wrote about it), `built_with`, `interface` and `trusted` (whether Windows accepts its signature).
+
+`project` has these fields:
+
+| Field | Meaning |
+|---|---|
+| `name`, `about`, `license` | What its makers call it, say about it, and allow. `null` when they don't say. `about` is a pair: the sentence and the file |
+| `languages` | Each with `name`, `files` and `lines` (without empty ones), the most used first |
+| `manifests` | Files that say how it is built, such as `Cargo.toml` |
+| `starts` | Where it starts, each with `path` and `why` |
+| `commands` | How its makers build, start and test it, each with `text` and `place` |
+| `test_files` | How many files hold tests |
+| `outline` | Its main files, the most important first, each with `path`, `lines`, `about` (its first comment) and `names` (what it defines) |
 
 # App Blueprint
 
@@ -246,7 +260,8 @@ Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `
 | `orders` | What its buttons, menus or options say, found where many such texts stand together |
 | `stack` | What the app is built on, each with `name` and `why` |
 | `libraries` | Each with `name`, `version`, `license`, `kind` and `place`. Kind "Part of Windows" marks Windows's own DLLs |
-| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints`, `formats`, `programs`, `names` (telling file and folder names), `windows` and `menus` (what is on them). Each entry has `name`, `place` and `certainty` |
+| `project` | As in a folder report, for source code |
+| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints`, `formats`, `programs`, `routes` (web addresses it answers), `tables` (in its database), `variables` (settings from the environment), `options` (for its command line), `names` (telling file and folder names), `windows` and `menus` (what is on them). Each entry has `name`, `place` and `certainty` |
 | `features` | Each with `id`, `name`, `about`, `build` (open tools to make your own), `check` (how to see that yours works), `certainty` and `evidence` (`kind`, `what`, `place`, `strong`) |
 | `unknowns` | Sentences about what Basira could not see, such as packed parts or missing tools |
 
@@ -263,6 +278,10 @@ Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `
 | `libraries` | The same three lists. Each entry has `name` and the versions `a` and `b` |
 | `features` | Each with `id`, `name`, and in `a` and `b` its certainty, or `null` without a clue |
 
-# Outbox for the other app
+# Answers for other apps
 
-"Send to another app" writes `%LOCALAPPDATA%\Basira\outbox\other-app\<sha256>.json`, with `schema_version` `basira.outbox/1`, `created` (seconds since 1970), `source` (where the file came from) and `report` (the full `basira.report/1`).
+`basira blueprint --json` and the Node and Python `blueprint` give the blueprint above with one more field, `prompt`: the text for an AI. When a command with `--json` fails, the answer is `{"error": "a sentence"}` and the exit code is 1. See `CONNECT.md`.
+
+# Outbox
+
+"Send to another app" writes `%LOCALAPPDATA%\Basira\outbox\<name>\<id>.json`, with `schema_version` `basira.outbox/1`, `created` (seconds since 1970), `source` (where the file or folder came from), `report` (the full `basira.report/1`, or the folder's report) and `blueprint`. The id of a file is its SHA-256.

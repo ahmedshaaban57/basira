@@ -52,7 +52,7 @@ libraries = ["node-notifier", "winrt-notification", "tauri-plugin-notification",
 code = ["new Notification(", "showNotification("]
 dotnet = ["ToastNotification"]
 rea = ["notif"]
-permissions = ["POST_NOTIFICATIONS"]
+permissions = ["POST_NOTIFICATIONS", '"notifications"']
 strings = ["ToastGeneric", "Windows.UI.Notifications"]
 
 [[feature]]
@@ -84,7 +84,7 @@ imports = ["PrintWindow", "D3D11CreateDeviceAndDuplication", "CreateDXGIDuplicat
 code = ["desktopCapturer", "getDisplayMedia"]
 dotnet = ["CopyFromScreen", "GraphicsCaptureItem"]
 capa = ["capture screenshot"]
-permissions = ["FOREGROUND_SERVICE_MEDIA_PROJECTION"]
+permissions = ["FOREGROUND_SERVICE_MEDIA_PROJECTION", '"desktopCapture"', '"tabCapture"']
 strings = ["GraphicsCaptureSession", "IDXGIOutputDuplication"]
 
 [[feature]]
@@ -98,7 +98,7 @@ imports = ["waveInOpen", "MFCreateDeviceSource", "MFEnumDeviceSources"]
 code = ["getUserMedia", "MediaRecorder("]
 dotnet = ["MediaCapture", "WaveInEvent"]
 capa = ["capture microphone", "capture webcam"]
-permissions = ["permission.CAMERA", "RECORD_AUDIO"]
+permissions = ["permission.CAMERA", "RECORD_AUDIO", "NSCameraUsageDescription", "NSMicrophoneUsageDescription"]
 
 [[feature]]
 id = "file_sync"
@@ -513,7 +513,7 @@ build = "Leaflet or MapLibre with OpenStreetMap"
 check = "The place is right, and without permission or internet it still works in part."
 libraries = ["leaflet", "mapbox-gl", "maplibre-gl", "gmap.net", "play-services-maps", "play-services-location"]
 code = ["navigator.geolocation"]
-permissions = ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]
+permissions = ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "NSLocationWhenInUseUsageDescription", '"geolocation"']
 strings = ["tile.openstreetmap.org", "maps.googleapis.com"]
 
 [[feature]]
@@ -527,7 +527,7 @@ imports = ["BluetoothFindFirstDevice", "HidD_GetAttributes", "WinUsb_Initialize"
 maybe = ["SetupDiGetClassDevs"]
 code = ["navigator.bluetooth", "navigator.usb", "navigator.serial", "navigator.hid"]
 dotnet = ["SerialPort", "BluetoothLEDevice"]
-permissions = ["BLUETOOTH_CONNECT", "permission.NFC"]
+permissions = ["BLUETOOTH_CONNECT", "permission.NFC", "NSBluetoothAlwaysUsageDescription"]
 
 [[feature]]
 id = "email"

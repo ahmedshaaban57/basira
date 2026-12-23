@@ -3,6 +3,7 @@
 use super::compare::{Comparison, Pair, Split};
 use super::{Certainty, Feature, Part, Study, tool_name};
 use crate::folder::FolderReport;
+use crate::project::Project;
 use crate::report::{Level, Report, StringKind};
 use crate::tools::{Status, ToolReport};
 use regex::Regex;
@@ -302,6 +303,58 @@ fn parts(out: &mut String, title: &str, about: &str, list: &[Part]) {
     }
 }
 
+/// The most important files, side by side with their neighbours.
+fn main_files(project: &Project, most: usize) -> Vec<&crate::project::Outline> {
+    let mut files: Vec<_> = project.outline.iter().take(most).collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files
+}
+
+/// What the source code says, for people.
+fn source_code(out: &mut String, project: &Project) {
+    line!(out, "\n## Source code\n");
+    let license = project
+        .license
+        .as_deref()
+        .unwrap_or("not stated, so ask its makers");
+    line!(out, "- Licence of the project: {}", plain(license));
+    line!(out, "- Files with tests: {}", project.test_files);
+    if !project.languages.is_empty() {
+        line!(out, "\n| Language | Files | Lines |\n|---|---|---|");
+        for l in &project.languages {
+            line!(out, "| {} | {} | {} |", l.name, l.files, l.lines);
+        }
+    }
+    line!(out, "\n### Where it starts\n");
+    for s in &project.starts {
+        line!(out, "- {}: {}", code(&s.path), plain(&s.why));
+    }
+    if project.starts.is_empty() {
+        line!(
+            out,
+            "Basira found no start, as with a library for other programs."
+        );
+    }
+    if !project.commands.is_empty() {
+        line!(
+            out,
+            "\n### How its makers build and start it\n\nBasira ran none of these. Read them before you do.\n"
+        );
+        for c in &project.commands {
+            line!(out, "- {} (in {})", code(&c.text), code(&c.place));
+        }
+    }
+    line!(out, "\n### Its main files\n");
+    for o in main_files(project, usize::MAX) {
+        let about = o.about.as_deref().map(|a| format!(": {}", code(a)));
+        let about = about.unwrap_or_default();
+        line!(out, "- {} ({} lines){about}", code(&o.path), o.lines);
+        if !o.names.is_empty() {
+            line!(out, "  - Defines {}", code(&o.names.join(", ")));
+        }
+    }
+}
+
 fn proof(feature: &Feature) -> String {
     let list: Vec<String> = feature
         .evidence
@@ -378,6 +431,10 @@ pub fn blueprint(study: &Study, purpose: &str) -> String {
         line!(out, "- **{}**. {}", plain(&s.name), plain(&s.why));
     }
 
+    if let Some(project) = &study.project {
+        source_code(&mut out, project);
+    }
+
     line!(out, "\n## Libraries\n");
     let (windows, own): (Vec<_>, Vec<_>) = study
         .libraries
@@ -419,6 +476,17 @@ pub fn blueprint(study: &Study, purpose: &str) -> String {
         &p.services,
     );
     parts(&mut out, "Scheduled tasks", "", &p.tasks);
+    // Only source code shows these.
+    for (title, list) in [
+        ("Web addresses that it answers", &p.routes),
+        ("Database tables", &p.tables),
+        ("Options for the command line", &p.options),
+        ("Settings from the environment", &p.variables),
+    ] {
+        if !list.is_empty() {
+            parts(&mut out, title, "", list);
+        }
+    }
     parts(&mut out, "Files and folders", "", &p.files);
     parts(&mut out, "Registry keys", "", &p.registry);
     parts(
@@ -647,6 +715,15 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
     for s in study.stack.iter().take(12) {
         line!(out, "- {}", hidden.code(&s.name));
     }
+    if let Some(project) = &study.project {
+        let languages: Vec<String> = project
+            .languages
+            .iter()
+            .take(6)
+            .map(|l| format!("{} ({} lines)", l.name, l.lines))
+            .collect();
+        line!(out, "- Languages: {}", languages.join(", "));
+    }
     let own: Vec<_> = study
         .libraries
         .iter()
@@ -684,8 +761,44 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
         );
     }
 
+    if let Some(project) = &study.project {
+        let license = match &project.license {
+            Some(license) => format!("Its licence is {}.", plain(license)),
+            None => {
+                "Basira found no licence in it, so nobody may reuse it without asking its makers."
+                    .to_owned()
+            }
+        };
+        line!(
+            out,
+            "\n## How its source code is divided\n\nI have its source code. {license} Learn from the division which jobs there are and how they depend on each other. Then make your own division and write everything new.\n"
+        );
+        for s in project.starts.iter().take(4) {
+            line!(out, "- It starts in {}", hidden.code(&s.path));
+        }
+        for o in main_files(project, 45) {
+            let about = o.about.as_deref();
+            let about = about.map(|a| format!(" {}.", hidden.code(a)));
+            let names = hidden.code(&o.names[..o.names.len().min(14)].join(", "));
+            line!(
+                out,
+                "- {}, {} lines.{} Defines {names}",
+                hidden.code(&o.path),
+                o.lines,
+                about.unwrap_or_default()
+            );
+        }
+        if project.test_files > 0 {
+            line!(out, "- {} files hold tests.", project.test_files);
+        }
+    }
+
     let p = &study.parts;
     let lists = [
+        ("Web addresses that it answers", &p.routes, 50),
+        ("Tables in its database", &p.tables, 40),
+        ("Options for its command line", &p.options, 40),
+        ("Settings it reads from the environment", &p.variables, 25),
         ("Screens and pages", &p.screens, 25),
         ("Parts that run without a window", &p.services, 10),
         ("Tasks that Windows starts", &p.tasks, 5),

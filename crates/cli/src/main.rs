@@ -44,6 +44,9 @@ enum Command {
         /// What the app is for, in your own words. It goes into the prompt for an AI
         #[arg(long, value_name = "TEXT", default_value = "")]
         about: String,
+        /// Print the blueprint and the prompt as JSON, for other apps
+        #[arg(long, conflicts_with = "out")]
+        json: bool,
         /// Save the report and the blueprint in this folder instead of printing
         #[arg(long, value_name = "DIR")]
         out: Option<PathBuf>,
@@ -58,6 +61,9 @@ enum Command {
     Compare {
         a: PathBuf,
         b: PathBuf,
+        /// Print the comparison as JSON, for other apps
+        #[arg(long, conflicts_with = "out")]
+        json: bool,
         /// Save the comparison in this folder instead of printing it
         #[arg(long, value_name = "DIR")]
         out: Option<PathBuf>,
@@ -77,6 +83,20 @@ enum Command {
     },
 }
 
+impl Command {
+    fn wants_json(&self) -> bool {
+        match self {
+            Self::Scan { json, .. }
+            | Self::Blueprint { json, .. }
+            | Self::Compare { json, .. }
+            | Self::Tools { json }
+            | Self::Rules {
+                command: RulesCommand::Check { json, .. },
+            } => *json,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum RulesCommand {
     /// Check that every rule in a folder works. Exits with 1 if one is broken
@@ -88,9 +108,15 @@ enum RulesCommand {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = Cli::parse();
+    let json = cli.command.wants_json();
+    match run(cli) {
         Ok(code) => code,
         Err(error) => {
+            // An app that asked for JSON gets JSON, also when something fails.
+            if json {
+                let _ = print::json(&serde_json::json!({ "error": error.to_string() }));
+            }
             print::error(&error.to_string());
             ExitCode::FAILURE
         }
@@ -116,6 +142,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 tools: Some(!fast),
                 rules: (!rules.is_empty()).then_some(rules),
                 config,
+                ..Request::default()
             }
             .prepare()?;
             if json {
@@ -138,6 +165,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         Command::Blueprint {
             path,
             about,
+            json,
             out,
             deep,
             fast,
@@ -152,16 +180,27 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                 config,
                 ..Request::default()
             };
-            study::blueprint(&path, &request.prepare()?, &about, out)?;
+            study::blueprint(
+                &path,
+                &request.prepare()?,
+                &about,
+                study::To::new(json, out),
+            )?;
         }
-        Command::Compare { a, b, out, fast } => {
+        Command::Compare {
+            a,
+            b,
+            json,
+            out,
+            fast,
+        } => {
             let request = Request {
                 deep: Some(false),
                 tools: Some(!fast),
                 config,
                 ..Request::default()
             };
-            study::compare(&a, &b, &request.prepare()?, out)?;
+            study::compare(&a, &b, &request.prepare()?, study::To::new(json, out))?;
         }
         Command::Tools { json } => {
             let request = Request {

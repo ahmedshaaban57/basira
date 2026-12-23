@@ -31,6 +31,8 @@ export interface Offer {
   name: string
   size: number | null
   checksum: { kind: 'sha256' | 'sha512'; hex: string } | null
+  /** What else to know before saying yes. */
+  hint?: string
 }
 
 export interface Package {
@@ -181,6 +183,18 @@ export interface FolderReport {
   logic: { path: string; points: number; reasons: string[] }[]
   tools: ToolReport[]
   notes: string[]
+  project?: Project | null
+}
+
+/** What an app's source code says about it. */
+export interface Project {
+  name: string | null
+  languages: { name: string; files: number; lines: number }[]
+  license: string | null
+  starts: { path: string; why: string }[]
+  commands: { text: string; place: string }[]
+  test_files: number
+  outline: { path: string; lines: number; about: string | null; names: string[] }[]
 }
 
 export interface Details {
@@ -291,7 +305,7 @@ export const api = {
   saveReport: (id: string, purpose: string, into: string) =>
     invoke<string>('save_report', { id, purpose, into }),
   saveComparison: (a: string, b: string, into: string) => invoke<string>('save_comparison', { a, b, into }),
-  sendToApp: (id: string) => invoke<string>('send_to_app', { id }),
+  sendToApp: (id: string, app: string) => invoke<string>('send_to_app', { id, app }),
   texts: (id: string, purpose: string) =>
     invoke<{ prompt: string; helper: string }>('get_texts', { id, purpose }),
   askHelper: (message: string) => invoke<string>('ask_helper', { message }),

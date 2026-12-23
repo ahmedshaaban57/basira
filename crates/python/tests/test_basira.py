@@ -39,6 +39,19 @@ class BasiraTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "TLSH"):
             basira.tlsh_distance(tlsh, "nothing")
 
+    def test_blueprint_and_compare_work_on_a_folder(self):
+        app = self.dir / "app"
+        app.mkdir()
+        (app / "main.js").write_text("autoUpdater.checkForUpdates()", encoding="utf-8")
+        options = {"tools": False, "config": self.config}
+        made = basira.blueprint(app, {**options, "about": "It keeps my notes"})
+        self.assertIn("auto_update", [f["id"] for f in made["features"]])
+        self.assertIn("It keeps my notes", made["prompt"])
+        same = basira.compare(app, str(app), options)
+        self.assertEqual(same["schema_version"], "basira.compare/1")
+        with self.assertRaises(FileNotFoundError):
+            basira.blueprint(self.dir / "gone", options)
+
     def test_problems_raise_the_right_errors(self):
         options = {"tools": False, "config": self.config}
         with self.assertRaises(FileNotFoundError):

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FolderReport, Program } from './api'
+import type { FolderReport, Program, Project } from './api'
 import { type StudyProps, studyTabs } from './Study'
 import { RawTool, Tabs } from './Tabs'
 import { clean, count, levels, size } from './words'
@@ -33,6 +33,50 @@ export function FolderView(props: { report: FolderReport; busy: boolean; deep: b
   )
 }
 
+/** What the source code says, when the folder holds a project. */
+function SourceCode({ project }: { project: Project }) {
+  const files = project.outline.slice(0, 40)
+  return (
+    <section>
+      <h3>Its source code</h3>
+      <p>
+        {project.languages
+          .slice(0, 6)
+          .map((l) => `${l.name} (${count(l.lines, 'line')})`)
+          .join(', ') || 'No code was found.'}{' '}
+        {project.license
+          ? `Licence: ${clean(project.license)}.`
+          : 'Basira found no licence, so ask its makers before you reuse any of it.'}
+      </p>
+      {project.starts.length > 0 && (
+        <p>
+          It starts in{' '}
+          {project.starts.slice(0, 5).map((s, i) => (
+            <span key={s.path}>
+              {i > 0 && ', '}
+              <code>{clean(s.path)}</code>
+            </span>
+          ))}
+          .
+        </p>
+      )}
+      {files.length > 0 && (
+        <details>
+          <summary>Its {files.length} main files and what they do</summary>
+          <ul>
+            {files.map((f) => (
+              <li key={f.path}>
+                <strong className="path">{clean(f.path)}</strong>, {count(f.lines, 'line')}
+                {f.about && `. ${clean(f.about)}`}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  )
+}
+
 function Map({ report }: { report: FolderReport }) {
   const largest = Math.max(1, ...report.kinds.map((k) => k.bytes))
   const packed = report.programs.filter((p) => p.packed)
@@ -50,8 +94,9 @@ function Map({ report }: { report: FolderReport }) {
             </li>
           ))}
         </ul>
-        {!report.runtimes.length && <p>There are no programs in this folder.</p>}
+        {!report.runtimes.length && !report.project && <p>There are no programs in this folder.</p>}
       </section>
+      {report.project && <SourceCode project={report.project} />}
       <section>
         <h3>Where the app's own logic probably is</h3>
         <p className="quiet">A guess from names, places and sizes. Study these files first.</p>

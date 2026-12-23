@@ -5,11 +5,13 @@ import os as _os
 from typing import Any, Optional, Union
 
 from ._native import analyze_file_json as _analyze_file_json
+from ._native import blueprint_json as _blueprint_json
+from ._native import compare_json as _compare_json
 from ._native import tlsh_distance
 from ._native import tool_status_json as _tool_status_json
 from ._native import version
 
-__all__ = ["analyze_file", "tlsh_distance", "tool_status", "version"]
+__all__ = ["analyze_file", "blueprint", "compare", "tlsh_distance", "tool_status", "version"]
 __version__ = version()
 
 
@@ -28,6 +30,26 @@ def analyze_file(
     and ValueError when an option or the settings file has a mistake.
     """
     return _json.loads(_analyze_file_json(path, _options(options)))
+
+
+def blueprint(
+    path: Union[str, "_os.PathLike[str]"], options: Optional[dict[str, Any]] = None
+) -> dict[str, Any]:
+    """Describe how an app is built: a file, or the folder of an installed app.
+
+    Takes the same options as ``analyze_file``, and ``about``: what the app is
+    for, in your own words. ``prompt`` in the answer is text for an AI helper.
+    """
+    return _json.loads(_blueprint_json(path, _options(options)))
+
+
+def compare(
+    a: Union[str, "_os.PathLike[str]"],
+    b: Union[str, "_os.PathLike[str]"],
+    options: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Put two files or folders side by side."""
+    return _json.loads(_compare_json(a, b, _options(options)))
 
 
 def tool_status(options: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:

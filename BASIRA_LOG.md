@@ -207,3 +207,29 @@ Ahmed asked for 20 of 20 in the prompt test on both sets, a lower score for Basi
 - Phrases of the Datadog package were cut out of the ChatGPT app, because no source of it is on this laptop. Only their hashes are kept.
 - Rozma uses only packages that were already here. It is a project of its own, not a part of Basira.
 - The prompt that Rozma was built from quotes 7-Zip, so it stays out of git (`prompt-test/the-prompt.md`).
+
+## Any app can use Basira, and Basira studies every kind of app (2026-12-23, night)
+
+Ahmed asked that any app can plug into Basira, and that Basira studies all types of apps, closed or open source, public or on GitHub.
+
+**Plugging in:** the command, the Node package and the Python package now all give the report, the blueprint with its prompt, and the comparison as JSON. Studio has "Send to another app" for any name. The guide is `docs/CONNECT.md`, with two small programs in `examples/connect`.
+
+**Studying:**
+- `project.rs` reads source code: languages, licence, libraries from the manifests of 17 build systems, where it starts, commands, and what each main file defines. The prompt explains how the code is divided, its web addresses, database tables, settings and options.
+- `unpack.rs` opens packages into a temporary folder and deletes it afterwards. ZIP, TAR, GZIP and DEB need nothing else. 7z, RAR, CAB, XZ, RPM, AppImage, DMG, PKG, NSIS and MSI need 7-Zip. The newest RPM format holds an archive that 7-Zip leaves closed, so Basira reads that one itself.
+- `folder.rs` knows browser extensions, Flutter, React Native, Unity, Qt and Mac and Linux Electron apps, and reads how an app introduces itself (extension manifest, Windows package, Linux menu entry).
+- Studio accepts the link of a public GitHub project and lists its source code next to its releases. It always asks first.
+
+**Tried on real things from this laptop:** four source projects (up to 11,438 files), a project's ZIP, a `.crate`, a `.tar.xz`, two Python wheels, an MSIX, a RAR, two Chrome extensions and Basira's own setup file. DEB (two kinds), RPM and AppImage samples were made here with Linux's own tools. The largest project took 3 min 54 s at first and takes 22 s now, by using all cores and simpler patterns.
+
+**Tests:** 182 passed, 0 failed (engine 117, command 6 and 1, Studio's Rust 31, screens 16, Node 5, Python 6). Trying the examples afterwards showed that the PowerShell one could not find Basira. That is fixed.
+
+**Checked at GitHub:** the answer about one public project and the address of its ZIP, a few KB. No source code was downloaded.
+
+**Not tried, for lack of a sample:** a real DMG, PKG, IPA, AAB and a published AppImage or RPM. A real download through Studio was not tried either.
+
+**Choices made**
+- "Never unpacked" from this morning is over: `scan` still unpacks nothing, `blueprint` does. Names that point outside the folder are refused, links are left out, and there are limits of 50,000 files and 3 GB.
+- Setup files made with Inno Setup and others stay closed, because 7-Zip can't open them. The advice is to add the installed folder.
+- Folders that tools made or downloaded (`node_modules`, `target`, `dist`) are left out and named.
+- GitHub doesn't tell the size of source code before the download. Studio shows the size of the whole history and asks for a second yes.

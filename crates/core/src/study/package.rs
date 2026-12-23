@@ -1,0 +1,92 @@
+//! Studies the app inside a package, such as a zipped project or a setup file.
+
+use super::{Study, Subject};
+use crate::folder::{self, Card, FolderReport};
+use crate::report::Report;
+use crate::unpack::{self, Unpacked};
+use crate::{Options, analyze_file};
+use std::path::{Path, PathBuf};
+
+enum Inside {
+    Folder(Box<FolderReport>),
+    /// The main part of an Android app that comes in several.
+    App(Box<Report>, PathBuf),
+}
+
+pub struct Package {
+    files: Unpacked,
+    inside: Inside,
+}
+
+/// Opens a file when there is an app inside. The sentences say what went wrong.
+pub fn open(report: &Report, path: &Path) -> (Option<Package>, Vec<String>) {
+    let (files, problems) = unpack::open(report, path);
+    let Some(mut files) = files else {
+        return (None, problems);
+    };
+    let inside = look(&files.folder, report, files.card.take());
+    (inside.map(|inside| Package { files, inside }), problems)
+}
+
+fn look(folder: &Path, outer: &Report, card: Option<Card>) -> Option<Inside> {
+    let options = Options::default();
+    let limits = folder::Limits::default();
+    if outer.identity.description.starts_with("Android app in") {
+        let files = folder::walk(folder, &limits, &mut Vec::new());
+        let parts = files.into_iter().filter(|f| f.relative.ends_with(".apk"));
+        let app = parts.max_by_key(|f| (f.relative.ends_with("base.apk"), f.size))?;
+        let report = analyze_file(&app.path, &options).ok()?;
+        return Some(Inside::App(Box::new(report), app.path));
+    }
+    let mut report = folder::scan_folder(folder, &options, &limits, &|_, _| {}).ok()?;
+    // Then the setup program itself says more.
+    if outer.identity.installer.is_some() && report.programs.is_empty() {
+        return None;
+    }
+    report.name = stem(&outer.file.name).to_owned();
+    report.card = report.card.take().or(card);
+    Some(Inside::Folder(Box::new(report)))
+}
+
+/// `tool-1.0.tar.gz` without its endings.
+fn stem(name: &str) -> &str {
+    let short = name.rsplit_once('.').map_or(name, |n| n.0);
+    short.strip_suffix(".tar").unwrap_or(short)
+}
+
+impl Package {
+    pub fn subject(&self) -> Subject<'_> {
+        match &self.inside {
+            Inside::Folder(report) => Subject::Folder(report),
+            Inside::App(report, path) => Subject::File(report, path),
+        }
+    }
+
+    /// The study is about the app inside, but its facts name the file.
+    pub fn describe(&self, study: &mut Study, outer: &Report) {
+        let facts = &mut study.facts;
+        let own = super::facts(Subject::File(outer, Path::new("")));
+        let what = match &outer.identity.installer {
+            Some(kind) => format!("Setup file ({kind})"),
+            None => own.description,
+        };
+        facts.description = format!("{what}. Inside: {}", facts.description);
+        (facts.name, facts.size, facts.sha256) = (own.name, own.size, own.sha256);
+        for name in own.names {
+            if !facts.names.contains(&name) {
+                facts.names.push(name);
+            }
+        }
+        facts.names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+        if own.score >= facts.score {
+            (facts.score, facts.level, facts.reasons) = (own.score, own.level, own.reasons);
+        }
+        if outer.structure.is_some() {
+            facts.signing = own.signing;
+        }
+        let place = "Basira unpacked this file into a temporary folder, studied the app inside, and deleted the folder again.";
+        let notes = self.files.notes.iter().cloned();
+        let notes: Vec<String> = std::iter::once(place.to_owned()).chain(notes).collect();
+        study.unknowns.splice(0..0, notes);
+    }
+}

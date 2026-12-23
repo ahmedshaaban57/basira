@@ -178,7 +178,11 @@ fn network() -> Result<Net> {
 /// Asks a site how large a file is. Downloads nothing.
 #[tauri::command]
 async fn look_at_link(link: String) -> Result<Offer> {
-    network()?.look(&link).await
+    let net = network()?;
+    match names::source_of_link(&net, &Sites::default(), &link).await? {
+        Some(code) => Ok(code),
+        None => net.look(&link).await,
+    }
 }
 
 #[tauri::command]
@@ -301,9 +305,9 @@ async fn save_comparison(
 }
 
 #[tauri::command]
-async fn send_to_app(studio: State<'_, Studio>, id: String) -> Result<PathBuf> {
+async fn send_to_app(studio: State<'_, Studio>, id: String, app: String) -> Result<PathBuf> {
     let store = studio.store.clone();
-    background(move || studies::send_to_app(&store, &id)).await
+    background(move || studies::send_to_app(&store, &id, &app)).await
 }
 
 #[derive(Serialize)]

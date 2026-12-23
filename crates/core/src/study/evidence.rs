@@ -5,7 +5,7 @@ use super::sources::{Kind, Source};
 use super::texts::Texts;
 use super::{Evidence, Library, Part, Parts};
 use crate::report::StringKind;
-use crate::{strings, structure};
+use crate::{project, strings, structure};
 use aho_corasick::AhoCorasick;
 use regex::Regex;
 use regex::bytes::Regex as Bytes;
@@ -72,6 +72,10 @@ impl Found {
             registry,
             endpoints,
             formats,
+            routes,
+            tables,
+            variables,
+            options,
             // These are made at the end, from all sources together.
             programs: _,
             names: _,
@@ -89,6 +93,10 @@ impl Found {
             (&mut mine.formats, formats),
             (&mut mine.windows, windows),
             (&mut mine.menus, menus),
+            (&mut mine.routes, routes),
+            (&mut mine.tables, tables),
+            (&mut mine.variables, variables),
+            (&mut mine.options, options),
         ] {
             from.into_iter().for_each(|part| add(to, part));
         }
@@ -178,7 +186,16 @@ impl<'a> Finder<'a> {
         let mut found = Found::default();
         match source.kind {
             Kind::Runtime => electron_version(source, &mut found),
-            Kind::Data => data_file(source.name, source.data, &mut found),
+            Kind::Data => {
+                data_file(source.name, source.data, &mut found);
+                self.permissions(source, &mut found);
+            }
+            Kind::Code(_) => {
+                self.text(source, &mut found);
+                web_code(source, &mut found);
+                code_parts(source, &mut found);
+                app_texts(source, &mut found);
+            }
             Kind::Web => {
                 for (name, start, end) in &source.inner {
                     let place = format!("{}/{name}", source.name);
@@ -220,6 +237,24 @@ impl<'a> Finder<'a> {
             }
         }
         found
+    }
+
+    /// What a phone app or a browser extension asks its user for.
+    fn permissions(&self, source: &Source, found: &mut Found) {
+        let name = source.name.to_ascii_lowercase();
+        let lists = ["manifest.json", "androidmanifest.xml", "info.plist"];
+        if !lists.iter().any(|l| name.ends_with(l)) {
+            return;
+        }
+        let text = lossy(source.data).to_lowercase();
+        for (feature, d) in self.definitions.iter().enumerate() {
+            for clue in &d.permissions {
+                if text.contains(&clue.to_lowercase()) {
+                    let evidence = Evidence::strong("permission", clue, source.name);
+                    found.evidence.push((feature, evidence));
+                }
+            }
+        }
     }
 
     /// Clues of the kind `files`.
@@ -268,8 +303,19 @@ impl<'a> Finder<'a> {
                 (Where::Dotnet, Kind::Program { dotnet: true }) => (whole(false), "dotnet", true),
                 (Where::Import, Kind::Program { .. }) => (whole(true), "text", false),
                 (Where::Symbol, Kind::Program { .. } | Kind::Java) => (true, "symbol", true),
+                (Where::Code, Kind::Code(l)) if project::is_web(l) => (true, "code", true),
+                (Where::Dotnet, Kind::Code(l)) if project::is_dotnet(l) => {
+                    (whole(false), "dotnet", true)
+                }
+                // Python and scripts can call Windows functions too.
+                (Where::Import, Kind::Code(_)) => (whole(true), "import", true),
+                (Where::Symbol, Kind::Code(_)) => (true, "symbol", true),
                 _ => (false, "", false),
             };
+            // Source code also has remarks for people, which do nothing.
+            if matches!(source.kind, Kind::Code(_)) && is_remark(data, hit.start()) {
+                continue;
+            }
             if !fits {
                 continue;
             }
@@ -466,6 +512,62 @@ fn notices(data: &[u8], list: &mut HashMap<String, String>) {
     }
 }
 
+fn is_remark(data: &[u8], at: usize) -> bool {
+    let start = data[..at]
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map_or(0, |n| n + 1);
+    let line = data[start..at].trim_ascii_start();
+    ["//", "#", "*", "/*", "--", "<!--"]
+        .iter()
+        .any(|mark| line.starts_with(mark.as_bytes()))
+}
+
+/// Web addresses it answers, tables it keeps, settings and options it reads.
+fn code_parts(source: &Source, found: &mut Found) {
+    static ROUTE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r#"(?i-u)(?:[.@]|\b)(route|get|post|put|patch|delete|handlefunc|handle|(?:get|post|put|patch|delete|request)mapping|http(?:get|post|put|delete)|map(?:get|post|put|delete))\s*\(\s*(?:value\s*=\s*)?["'](/[A-Za-z0-9_/{}<>:.*-]{0,100})["']"#,
+        )
+    });
+    static TABLE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r#"(?i-u)\bcreate\s+(?:virtual\s+)?table\s+(?:if\s+not\s+exists\s+)?["'`\[]?([A-Za-z_][A-Za-z0-9_.]{1,60})"#,
+        )
+    });
+    static VARIABLE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r#"(?-u)(?:process\.env\.|import\.meta\.env\.|environ(?:\.get\(|\[)\s*["']|[gG]etenv\(\s*["']|LookupEnv\(\s*"|env::var(?:_os)?\(\s*"|GetEnvironmentVariable\(\s*")([A-Z][A-Z0-9_]{2,60})"#,
+        )
+    });
+    static OPTION: LazyLock<Bytes> =
+        LazyLock::new(|| pattern(r#"(?-u)["'](--[a-z][a-z0-9-]{1,40})["']"#));
+    let parts = &mut found.parts;
+    for (rule, list) in [
+        (&*TABLE, &mut parts.tables),
+        (&*VARIABLE, &mut parts.variables),
+        (&*OPTION, &mut parts.options),
+    ] {
+        for hit in rule.captures_iter(source.data) {
+            if !is_remark(source.data, hit.get(0).map_or(0, |m| m.start())) {
+                add(list, Part::seen(&lossy(&hit[1]), source.name));
+            }
+        }
+    }
+    for hit in ROUTE.captures_iter(source.data) {
+        let (verb, path) = (lossy(&hit[1]).to_ascii_uppercase(), lossy(&hit[2]));
+        let verb = verb
+            .trim_start_matches("HTTP")
+            .trim_start_matches("MAP")
+            .trim_end_matches("MAPPING");
+        let name = match verb {
+            "GET" | "POST" | "PUT" | "PATCH" | "DELETE" => format!("{verb} {path}"),
+            _ => path,
+        };
+        add(&mut parts.routes, Part::seen(&name, source.name));
+    }
+}
+
 /// The first real sentences of a readme file.
 fn introduction(source: &Source) -> Option<Part> {
     if source.name.to_ascii_lowercase().ends_with(".html") {
@@ -475,6 +577,7 @@ fn introduction(source: &Source) -> Option<Part> {
     let lines: Vec<&str> = text
         .lines()
         .map(|l| l.trim().trim_matches(['#', '=', '-', '*', '_', ' ']))
+        .filter(|l| !l.starts_with('<') && !l.starts_with('!'))
         .filter(|l| l.split_whitespace().count() >= 5 && !l.contains("](") && !l.contains("://"))
         .filter(|l| !l.to_ascii_lowercase().contains("copyright"))
         .take(4)
@@ -580,11 +683,16 @@ fn electron_version(source: &Source, found: &mut Found) {
 fn data_file(path: &str, data: &[u8], found: &mut Found) {
     let lower = path.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
-    let root = ["package.json", "resources/app/package.json"];
-    if root.contains(&&*lower) || lower.ends_with(".asar/package.json") {
+    let root = [
+        "package.json",
+        "resources/app/package.json",
+        "extension/package.json",
+    ];
+    let extension = name == "manifest.json" && lower.matches('/').count() <= 1;
+    if root.contains(&&*lower) || lower.ends_with(".asar/package.json") || extension {
         let package = serde_json::from_slice::<Value>(data).unwrap_or_default();
         let text = package["description"].as_str().unwrap_or_default();
-        if text.split_whitespace().count() > 1 {
+        if text.split_whitespace().count() > 1 && !text.starts_with("__MSG_") {
             add(&mut found.about, Part::seen(text, path));
         }
     }
@@ -599,6 +707,9 @@ fn data_file(path: &str, data: &[u8], found: &mut Found) {
             place: path.to_owned(),
         });
     };
+    for (name, version, kind) in project::libraries(path, &lossy(data)) {
+        put(&name, version.as_deref(), None, kind);
+    }
     if name == "package.json" {
         let Ok(package) = serde_json::from_slice::<Value>(data) else {
             return;
@@ -656,6 +767,12 @@ fn data_file(path: &str, data: &[u8], found: &mut Found) {
         if let Some(name) = get("Name") {
             let license = license.map(str::to_owned);
             put(name, get("Version"), license, "Python package");
+        }
+        // A Python package on its own, not one that an app brings along.
+        if lower.matches('/').count() == 1
+            && let Some(summary) = get("Summary")
+        {
+            add(&mut found.about, Part::seen(summary, path));
         }
     } else if let Some(id) = name.strip_suffix(".version") {
         let version = String::from_utf8_lossy(data);
@@ -803,6 +920,16 @@ fn web_code(source: &Source, found: &mut Found) {
             hosts.insert(host);
         }
     }
+    for hit in REGISTRY.find_iter(source.data) {
+        if let Some(place) = own(hit.start()) {
+            let key = lossy(hit.as_bytes()).replace(r"\\", r"\");
+            add(&mut found.parts.registry, Part::guessed(&key, &place));
+        }
+    }
+    // The rest is only found in web code.
+    if matches!(source.kind, Kind::Code(language) if !project::is_web(language)) {
+        return;
+    }
     let start = |hit: &regex::bytes::Captures| hit.get(0).map_or(0, |m| m.start());
     for hit in BANNER.captures_iter(source.data) {
         const NOISE: [&str; 7] = [
@@ -861,12 +988,6 @@ fn web_code(source: &Source, found: &mut Found) {
         if let Some(place) = own(start(&hit)) {
             let name = format!("Electron's \"{}\" folder", lossy(&hit[1]));
             add(&mut found.parts.files, Part::seen(&name, &place));
-        }
-    }
-    for hit in REGISTRY.find_iter(source.data) {
-        if let Some(place) = own(hit.start()) {
-            let key = lossy(hit.as_bytes()).replace(r"\\", r"\");
-            add(&mut found.parts.registry, Part::guessed(&key, &place));
         }
     }
 }

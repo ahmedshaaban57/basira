@@ -1,5 +1,6 @@
 use basira_core::Error;
 use basira_core::scan::{Request, scan};
+use basira_core::study::whole;
 use pyo3::exceptions::{PyOSError, PyValueError};
 use pyo3::prelude::*;
 use std::path::PathBuf;
@@ -54,5 +55,23 @@ mod _native {
     fn tool_status_json(py: Python<'_>, options: &str) -> PyResult<String> {
         let config = request(options)?.load_config().map_err(failed)?;
         text(&py.detach(|| basira_core::tools::status(&config)))
+    }
+
+    #[pyfunction]
+    fn blueprint_json(py: Python<'_>, path: PathBuf, options: &str) -> PyResult<String> {
+        let request = request(options)?;
+        text(
+            &py.detach(|| whole::blueprint(&path, &request))
+                .map_err(failed)?,
+        )
+    }
+
+    #[pyfunction]
+    fn compare_json(py: Python<'_>, a: PathBuf, b: PathBuf, options: &str) -> PyResult<String> {
+        let settings = request(options)?.prepare().map_err(failed)?;
+        text(
+            &py.detach(|| whole::compare_paths(&a, &b, &settings))
+                .map_err(failed)?,
+        )
     }
 }

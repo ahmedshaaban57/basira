@@ -22,9 +22,9 @@ export const sources: Record<Source, { name: string; example: string; text: stri
   crates: { name: 'Rust (crates.io)', example: 'serde', text: 'Packages for Rust.' },
   nuget: { name: '.NET (NuGet)', example: 'newtonsoft.json', text: 'Packages for .NET.' },
   github: {
-    name: 'GitHub releases',
+    name: 'GitHub projects',
     example: 'owner/repo',
-    text: 'Files that a GitHub project offers for download.',
+    text: "A public project's source code, and the files it offers for download.",
   },
 }
 

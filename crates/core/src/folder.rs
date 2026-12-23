@@ -1,5 +1,6 @@
 //! The Folder map: what an installed app's folder is made of. Read-only.
 
+use crate::project::{self, Project};
 use crate::report::{Level, Report};
 use crate::tools::ToolReport;
 use crate::{Error, Options, Result, analyze_file};
@@ -50,10 +51,23 @@ pub struct FolderReport {
     pub programs: Vec<Program>,
     /// The files that most likely hold the app's own logic, best first.
     pub logic: Vec<Logic>,
+    /// What its source code says, when the folder holds a project.
+    #[serde(default)]
+    pub project: Option<Project>,
+    /// What the app calls itself in the file that introduces it to the system.
+    #[serde(default)]
+    pub card: Option<Card>,
     #[serde(default)]
     pub tools: Vec<ToolReport>,
     pub notes: Vec<String>,
     pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Card {
+    pub name: String,
+    pub about: String,
+    pub place: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,8 +152,31 @@ pub fn scan_folder(
     let mut notes = Vec::new();
     let files = walk(folder, limits, &mut notes);
     let programs = study(&files, options, limits, on_progress, &mut notes);
-    let runtimes = runtimes(&files, &programs);
-    let logic = logic(&name, &files, &programs, &runtimes);
+    let project = project::read_project(&files);
+    let card = card(&files);
+    let mut runtimes = runtimes(&files, &programs);
+    if let Some(project) = &project {
+        // Programs in a project are tools or finished copies, so its code decides.
+        runtimes.retain(|r| !r.name.starts_with("Native program"));
+        for (name, why) in project::stack(project, &files) {
+            if !runtimes.iter().any(|r| r.name == name) {
+                runtimes.push(Runtime { name, why });
+            }
+        }
+    }
+    let mut logic = logic(&name, &files, &programs, &runtimes);
+    if let Some(project) = &project {
+        logic = project
+            .starts
+            .iter()
+            .take(3)
+            .map(|s| Logic {
+                path: s.path.clone(),
+                points: 100,
+                reasons: vec![s.why.clone()],
+            })
+            .collect();
+    }
     Ok(FolderReport {
         schema_version: SCHEMA_VERSION.to_owned(),
         basira_version: crate::version().to_owned(),
@@ -151,6 +188,8 @@ pub fn scan_folder(
         runtimes,
         programs,
         logic,
+        project,
+        card,
         tools: Vec::new(),
         notes,
         elapsed_ms: started.elapsed().as_millis() as u64,
@@ -225,6 +264,7 @@ pub(crate) fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> V
     let mut files = Vec::new();
     let (mut links, mut unreadable, mut online) = (0, 0, 0);
     let mut private = 0;
+    let mut made: Vec<String> = Vec::new();
     for entry in walkdir::WalkDir::new(folder)
         .follow_links(false)
         .sort_by_file_name()
@@ -232,6 +272,13 @@ pub(crate) fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> V
         .filter_entry(|e| {
             let skip = e.depth() > 0 && e.file_type().is_dir() && is_private(e.path());
             private += usize::from(skip);
+            if e.depth() > 0 && e.file_type().is_dir() && project::is_made_folder(e.path()) {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name != ".git" && !made.contains(&name) {
+                    made.push(name);
+                }
+                return false;
+            }
             !skip
         })
     {
@@ -273,6 +320,12 @@ pub(crate) fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> V
             "Basira left out {private} folder(s) with personal data, such as a browser's history and cookies."
         ));
     }
+    if !made.is_empty() {
+        notes.push(format!(
+            "Basira left out what tools made or downloaded for this project: {}.",
+            made.join(", ")
+        ));
+    }
     if links > 0 {
         notes.push(format!(
             "Basira skipped {links} link(s) that point somewhere else."
@@ -289,6 +342,85 @@ pub(crate) fn walk(folder: &Path, limits: &Limits, notes: &mut Vec<String>) -> V
         ));
     }
     files
+}
+
+/// A browser extension names the version of its own rules.
+pub(crate) fn is_extension(file: &Entry) -> bool {
+    !file.online_only
+        && file.size < 1024 * 1024
+        && file_name(&file.relative) == "manifest.json"
+        && file.relative.matches('/').count() <= 1
+        && std::fs::read_to_string(&file.path).is_ok_and(|t| t.contains("\"manifest_version\""))
+}
+
+/// Reads how a browser extension, a Windows app package or a Linux app
+/// introduces itself.
+fn card(files: &[Entry]) -> Option<Card> {
+    let read = |f: &Entry| {
+        let small = !f.online_only && f.size < 1024 * 1024;
+        small.then(|| std::fs::read(&f.path).ok()).flatten()
+    };
+    let read = |f: &Entry| read(f).map(|d| String::from_utf8_lossy(&d).into_owned());
+    let made = |name: Option<String>, about: Option<String>, f: &Entry| {
+        let clean = |t: Option<String>| {
+            let t = t.unwrap_or_default().trim().to_owned();
+            // A pointer to a text that is kept somewhere else.
+            let points = t.starts_with("ms-resource:") || t.starts_with("__MSG_");
+            if points { String::new() } else { t }
+        };
+        let (name, about) = (clean(name), clean(about));
+        let place = f.relative.clone();
+        (!name.is_empty() || !about.is_empty()).then_some(Card { name, about, place })
+    };
+    if let Some(file) = files.iter().find(|f| is_extension(f)) {
+        let manifest: serde_json::Value = serde_json::from_str(&read(file)?).ok()?;
+        let folder = file.relative.strip_suffix("manifest.json")?;
+        let language = manifest["default_locale"].as_str().unwrap_or("en");
+        let texts = format!("{folder}_locales/{language}/messages.json");
+        let texts = files.iter().find(|f| f.relative == texts).and_then(read);
+        let texts = texts.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        let get = |key: &str| {
+            let value = manifest[key].as_str()?;
+            let Some(id) = value
+                .strip_prefix("__MSG_")
+                .and_then(|v| v.strip_suffix("__"))
+            else {
+                return Some(value.to_owned());
+            };
+            let texts = texts.as_ref()?.as_object()?;
+            let text = texts.iter().find(|(k, _)| k.eq_ignore_ascii_case(id))?.1;
+            Some(text["message"].as_str()?.to_owned())
+        };
+        return made(get("name"), get("description"), file);
+    }
+    let first = |end: &str| {
+        let fits = files.iter().filter(|f| f.relative.ends_with(end));
+        fits.min_by_key(|f| (f.relative.matches('/').count(), &f.relative))
+    };
+    if let Some(file) = first("AppxManifest.xml") {
+        let text = read(file)?;
+        let get = |tag: &str| {
+            let start = text.find(&format!("<{tag}>"))? + tag.len() + 2;
+            let end = text[start..].find('<')?;
+            Some(text[start..start + end].to_owned())
+        };
+        return made(get("DisplayName"), get("Description"), file);
+    }
+    let file = first(".desktop")?;
+    let text = read(file)?;
+    let get = |key: &str| {
+        let mut lines = text.lines();
+        Some(lines.find_map(|l| l.strip_prefix(key))?.to_owned())
+    };
+    made(get("Name="), get("Comment="), file)
+}
+
+/// A program that people can start, on any system.
+pub(crate) fn is_startable(program: &Program) -> bool {
+    program.path.to_ascii_lowercase().ends_with(".exe")
+        || ["Linux program", "macOS program"]
+            .iter()
+            .any(|p| program.description.starts_with(p))
 }
 
 fn file_name(path: &str) -> &str {
@@ -309,6 +441,9 @@ fn kinds(files: &[Entry]) -> Vec<Kind> {
             "asar" => "Packed Electron code",
             "js" | "mjs" | "cjs" | "ts" | "jsx" | "tsx" | "map" | "css" | "html" | "htm"
             | "wasm" | "vue" => "Web code",
+            "rs" | "go" | "java" | "kt" | "kts" | "cs" | "vb" | "c" | "h" | "cc" | "cpp"
+            | "hpp" | "cxx" | "m" | "mm" | "swift" | "dart" | "php" | "svelte" | "scala" | "ex"
+            | "exs" | "hs" | "zig" | "sql" => "Source code",
             "py" | "pyc" | "lua" | "rb" | "ps1" | "bat" | "cmd" | "vbs" | "sh" => "Scripts",
             "jar" | "class" | "dex" | "apk" => "Java and Android code",
             "png" | "jpg" | "jpeg" | "gif" | "svg" | "ico" | "webp" | "bmp" | "icns" => "Pictures",
@@ -351,7 +486,11 @@ fn looks_runnable(entry: &Entry) -> bool {
             std::fs::File::open(&entry.path)
                 .and_then(|mut f| f.read_exact(&mut head))
                 .is_ok()
-                && (head.starts_with(b"MZ") || head == *b"\x7fELF")
+                && (head.starts_with(b"MZ")
+                    || matches!(
+                        &head,
+                        b"\x7fELF" | b"\xcf\xfa\xed\xfe" | b"\xca\xfe\xba\xbe"
+                    ))
         }
         _ => false,
     }
@@ -498,6 +637,14 @@ fn runtimes(files: &[Entry], programs: &[Program]) -> Vec<Runtime> {
             "flutter_windows.dll" => add("Flutter", has),
             "unityplayer.dll" => add("Unity game engine", has),
             "jvm.dll" => add("Java", has),
+            "electron framework" => add("Electron (a website packed as a desktop app)", has),
+            "libflutter.so" | "app.framework" => add("Flutter", has),
+            "libreactnativejni.so" | "libreactnative.so" => add("React Native", has),
+            "libunity.so" | "unityplayer.so" => add("Unity game engine", has),
+            _ if name.starts_with("libqt5core") || name.starts_with("libqt6core") => add("Qt", has),
+            "manifest.json" if is_extension(file) => {
+                add("Browser extension (web code that runs in a browser)", has)
+            }
             "xul.dll" => add("Firefox's engine (web pages and JavaScript)", has),
             _ if name.starts_with("wxmsw") || name.starts_with("wxbase") => add("wxWidgets", has),
             _ if name.starts_with("libgtk-") => add("GTK", has),
@@ -527,7 +674,7 @@ fn runtimes(files: &[Entry], programs: &[Program]) -> Vec<Runtime> {
         let bundled = bundled(files.iter().map(|f| f.relative.as_str()));
         for program in programs {
             let path = program.path.to_ascii_lowercase();
-            let own = path.ends_with(".exe")
+            let own = is_startable(program)
                 && !is_helper(file_name(&path))
                 && !bundled.iter().any(|b| path.starts_with(&b.folder));
             for name in program.built_with.iter().filter(|_| own) {
@@ -760,7 +907,7 @@ fn logic(folder: &str, files: &[Entry], programs: &[Program], runtimes: &[Runtim
             );
             continue;
         }
-        if !name.ends_with(".exe") {
+        if !is_startable(program) {
             continue;
         }
         if electron {
@@ -820,6 +967,41 @@ fn logic(folder: &str, files: &[Entry], programs: &[Program], runtimes: &[Runtim
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_how_apps_introduce_themselves() {
+        let look = |files: &[(&str, &str)]| {
+            let folder = tempfile::tempdir().unwrap();
+            for (name, text) in files {
+                let path = folder.path().join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+            let files = super::walk(folder.path(), &super::Limits::default(), &mut Vec::new());
+            super::card(&files).map(|c| (c.name, c.about))
+        };
+        let pair = |a: &str, b: &str| Some((a.to_owned(), b.to_owned()));
+        let manifest = r#"{"manifest_version": 3, "name": "__MSG_appName__",
+            "description": "__MSG_gone__", "default_locale": "en"}"#;
+        assert_eq!(
+            look(&[
+                ("1.0_0/manifest.json", manifest),
+                (
+                    "1.0_0/_locales/en/messages.json",
+                    r#"{"appname": {"message": "Tab Tidy"}}"#,
+                ),
+            ]),
+            pair("Tab Tidy", "")
+        );
+        let xml = "<DisplayName>Notes</DisplayName><Description>ms-resource:x</Description>";
+        assert_eq!(look(&[("AppxManifest.xml", xml)]), pair("Notes", ""));
+        let entry = "[Desktop Entry]\nName=Notesy\nName[ar]=x\nComment=Write notes\n";
+        assert_eq!(
+            look(&[("usr/share/applications/n.desktop", entry)]),
+            pair("Notesy", "Write notes")
+        );
+        assert_eq!(look(&[("a.txt", "Name=no")]), None);
+    }
+
     use super::*;
     use crate::testfiles;
     use std::fs;

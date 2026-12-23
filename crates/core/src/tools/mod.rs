@@ -62,6 +62,8 @@ impl ToolReport {
     }
 }
 
+pub use scanners::unpack;
+
 /// On larger files capa gave no answer within 5 minutes (see `bench`).
 const CAPA_LIMIT: u64 = 10 * 1024 * 1024;
 

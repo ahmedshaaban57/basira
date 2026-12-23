@@ -27,6 +27,9 @@ pub struct Offer {
     pub name: String,
     pub size: Option<u64>,
     pub checksum: Option<Checksum>,
+    /// What else to know before saying yes.
+    #[serde(default)]
+    pub hint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +145,7 @@ impl Net {
             name: name_of(&answer),
             size,
             checksum: None,
+            hint: String::new(),
         })
     }
 

@@ -79,6 +79,39 @@ fn problems_give_a_sentence_and_exit_code_1() {
 }
 
 #[test]
+fn other_apps_get_json_for_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("تطبيق app");
+    fs::create_dir(&app).unwrap();
+    fs::write(app.join("main.js"), "autoUpdater.checkForUpdates()").unwrap();
+    let app = app.to_str().unwrap();
+    let json = |args: &[&str]| -> (Option<i32>, Value) {
+        let out = basira(dir.path(), args);
+        let answer = serde_json::from_slice(&out.stdout);
+        (out.status.code(), answer.expect("nothing but JSON"))
+    };
+
+    let about = ["--about", "It keeps my notes"];
+    let (code, answer) = json(&[&["blueprint", app, "--fast", "--json"], &about[..]].concat());
+    assert_eq!(code, Some(0));
+    assert_eq!(answer["schema_version"], "basira.blueprint/2");
+    assert!(answer["prompt"].as_str().unwrap().contains(about[1]));
+    let (code, answer) = json(&["compare", app, app, "--fast", "--json"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(answer["schema_version"], "basira.compare/1");
+
+    for args in [
+        &["scan", "missing", "--fast", "--json"][..],
+        &["blueprint", "missing", "--fast", "--json"],
+        &["compare", app, "missing", "--fast", "--json"],
+    ] {
+        let (code, answer) = json(args);
+        assert_eq!(code, Some(1), "{args:?}");
+        assert!(answer["error"].as_str().unwrap().contains("missing"));
+    }
+}
+
+#[test]
 fn rules_check_lists_broken_rules() {
     let dir = tempfile::tempdir().unwrap();
     let rules = dir.path().join("rules");

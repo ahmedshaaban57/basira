@@ -51,7 +51,9 @@ See which tools are installed:
 
 Study how an app is built. This saves `report` and `blueprint` as `.md` (for
 people and AI helpers) and `.json` (for programs) in the folder after `--out`.
-Give it the app's folder. Without `--out` it prints the blueprint:
+Give it the app's folder, a project's source code, or a package such as a ZIP,
+setup file, `.crx`, `.apk`, `.deb` or `.whl` (the full list is in
+`docs/STUDIO_GUIDE.md`). Without `--out` it prints the blueprint:
 
 ```powershell
 .\target\release\basira.exe blueprint "C:\path\to\an app" --fast --out C:\path\to\results
@@ -80,6 +82,10 @@ Run every test (offline):
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
 
+Add `--json` to `scan`, `blueprint`, `compare` or `tools` to get the answer as data for
+another app. **`docs/CONNECT.md` explains how any app can use Basira**, with two
+small programs to copy from.
+
 ### From Node.js
 
 Build it:
@@ -94,8 +100,10 @@ Try it:
 node -e "require('basira-core').analyzeFile('C:/Windows/System32/notepad.exe', { tools: false }).then(r => console.log(r.score))"
 ```
 
-It has `analyzeFile(path, options)`, `toolStatus(options)` and `version()`. The
-first two return promises. The options are `deep`, `tools`, `rules` and `config`.
+It has `analyzeFile(path, options)`, `blueprint(path, options)`,
+`compare(a, b, options)`, `toolStatus(options)` and `version()`. All but the last
+return promises. The options are `deep`, `tools`, `rules` and `config`, and for a
+blueprint also `about`: what the app is for.
 
 ### From Python
 
@@ -121,8 +129,9 @@ Try it:
 .\.venv\Scripts\python.exe -c "import basira; print(basira.analyze_file('C:/Windows/System32/notepad.exe', {'tools': False})['score'])"
 ```
 
-It has `analyze_file(path, options=None)`, `tool_status(options=None)` and
-`version()`, with the same options as Node.
+It has `analyze_file(path, options=None)`, `blueprint(path, options=None)`,
+`compare(a, b, options=None)`, `tool_status(options=None)` and `version()`, with
+the same options as Node.
 
 ### Desktop app
 

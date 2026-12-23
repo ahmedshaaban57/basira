@@ -17,6 +17,8 @@ pub struct Request {
     pub rules: Option<Vec<PathBuf>>,
     /// Another settings file.
     pub config: Option<PathBuf>,
+    /// What the app is for, for the prompt in a blueprint.
+    pub about: String,
 }
 
 /// A request combined with the settings file.

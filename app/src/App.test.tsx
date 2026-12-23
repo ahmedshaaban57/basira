@@ -157,6 +157,15 @@ beforeEach(() => {
                     logic: [{ path: 'resources/app.asar', points: 100, reasons: ['Its code is here.'] }],
                     tools: [],
                     notes: [],
+                    project: {
+                      name: 'notes',
+                      languages: [{ name: 'Rust', files: 2, lines: 90 }],
+                      license: null,
+                      starts: [{ path: 'src/main.rs', why: 'It has the main function.' }],
+                      commands: [],
+                      test_files: 0,
+                      outline: [{ path: 'src/sync.rs', lines: 60, about: 'Keeps two copies equal.', names: [] }],
+                    },
                   }
                 : null,
           }
@@ -325,7 +334,7 @@ test('a link shows its size first, and a wrong checksum gives a warning', async 
   cases = []
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Paste a link' }))
-  const box = screen.getByLabelText('Link to a file')
+  const box = screen.getByLabelText('Link to a file or a GitHub project')
   fireEvent.change(box, { target: { value: 'http://x.y/a.exe' } })
   fireEvent.click(screen.getByRole('button', { name: 'Check the link' }))
   expect(await screen.findByText('This link uses http.')).toBeTruthy()
@@ -343,7 +352,7 @@ test('large and unknown sizes need a second yes', async () => {
     offer.size = size
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Paste a link' }))
-    fireEvent.change(screen.getByLabelText('Link to a file'), { target: { value: offer.url } })
+    fireEvent.change(screen.getByLabelText('Link to a file or a GitHub project'), { target: { value: offer.url } })
     fireEvent.click(screen.getByRole('button', { name: 'Check the link' }))
     const button = await screen.findByRole<HTMLButtonElement>('button', { name: /^Download/ })
     expect(button.disabled).toBe(true)
@@ -352,6 +361,23 @@ test('large and unknown sizes need a second yes', async () => {
     cleanup()
   }
   expect(asked('download')).toEqual([])
+})
+
+test('a GitHub link says what is known before the download', async () => {
+  const hint = "GitHub can't tell the size before."
+  const { size: known, hint: old } = offer
+  Object.assign(offer, { size: null, hint })
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Paste a link' }))
+  fireEvent.change(screen.getByLabelText('Link to a file or a GitHub project'), {
+    target: { value: 'https://github.com/a/b' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Check the link' }))
+  expect(await screen.findByText(hint)).toBeTruthy()
+  // An unknown size always needs a second yes.
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download' }).disabled).toBe(true)
+  expect(asked('download')).toEqual([])
+  Object.assign(offer, { size: known, hint: old })
 })
 
 test('a name leads to a list, then to its files', async () => {
@@ -433,8 +459,10 @@ test('the report tab saves files, and Helper is asked only when switched on', as
   fireEvent.click(screen.getByRole('button', { name: 'Save report and blueprint' }))
   await act(async () => {})
   expect(asked('save_report')).toEqual([])
-  fireEvent.click(screen.getByRole('button', { name: 'Send to the other app' }))
+  fireEvent.change(screen.getByLabelText(/Name of the app/), { target: { value: 'My app' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   expect(await screen.findByText(/outbox/, { selector: '[role=status]' })).toBeTruthy()
+  expect(asked('send_to_app')[0].args.app).toBe('My app')
   cleanup()
 
   config.helper.enabled = true
@@ -456,7 +484,7 @@ test('a problem while studying is explained, and unfinished scans wait', async (
   await act(() => emit('case', { ...folder, status: 'running', step: 'First look' }))
   expect(screen.getByText(/opens when the scan is finished/)).toBeTruthy()
   tab('Report')
-  expect(screen.queryByRole('button', { name: 'Send to the other app' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
 })
 
 test('settings are saved, and mistakes are explained', async () => {

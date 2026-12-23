@@ -178,6 +178,21 @@ pub async fn search(net: &Net, sites: &Sites, source: Source, name: &str) -> Res
         }
         Source::Github => {
             let (owner, repo) = owner_and_repo(name)?;
+            let project = project(net, sites, owner, repo).await?;
+            let license = match text(&project["license"]["spdx_id"]) {
+                none if none.is_empty() || none == "NOASSERTION" => {
+                    "Licence not recognised by GitHub".to_owned()
+                }
+                license => format!("Licence: {license}"),
+            };
+            let mut found = vec![Package {
+                source,
+                id: format!("{owner}/{repo}"),
+                name: SOURCE_CODE.into(),
+                publisher: owner.to_owned(),
+                version: text(&project["default_branch"]),
+                description: format!("{license}. {}", text(&project["description"])),
+            }];
             let url = address(
                 &sites.github,
                 &["repos", owner, repo, "releases"],
@@ -187,31 +202,101 @@ pub async fn search(net: &Net, sites: &Sites, source: Source, name: &str) -> Res
                 .json(url, GITHUB)
                 .await?
                 .ok_or("GitHub has no such public project.")?;
-            Ok(list(&answer)
-                .iter()
-                .filter(|r| r["draft"] != true)
-                .map(|r| Package {
-                    source,
-                    id: format!("{owner}/{repo}"),
-                    name: match text(&r["name"]) {
-                        name if name.is_empty() => text(&r["tag_name"]),
-                        name => name,
-                    },
-                    publisher: owner.to_owned(),
-                    version: text(&r["tag_name"]),
-                    description: format!(
-                        "{} files{}",
-                        list(&r["assets"]).len(),
-                        if r["prerelease"] == true {
-                            ", a test version"
-                        } else {
-                            ""
-                        }
-                    ),
-                })
-                .collect())
+            let releases = list(&answer).iter().filter(|r| r["draft"] != true);
+            found.extend(releases.map(|r| Package {
+                source,
+                id: format!("{owner}/{repo}"),
+                name: match text(&r["name"]) {
+                    name if name.is_empty() => text(&r["tag_name"]),
+                    name => name,
+                },
+                publisher: owner.to_owned(),
+                version: text(&r["tag_name"]),
+                description: format!(
+                    "{} files{}",
+                    list(&r["assets"]).len(),
+                    if r["prerelease"] == true {
+                        ", a test version"
+                    } else {
+                        ""
+                    }
+                ),
+            }));
+            Ok(found)
         }
     }
+}
+
+/// How the list names a project's source code, next to its releases.
+const SOURCE_CODE: &str = "Source code";
+
+async fn project(net: &Net, sites: &Sites, owner: &str, repo: &str) -> Result<Value> {
+    let url = address(&sites.github, &["repos", owner, repo], &[])?;
+    let answer = net.json(url, GITHUB).await?;
+    Ok(
+        answer
+            .ok_or("GitHub has no such public project. Private ones can't be downloaded here.")?,
+    )
+}
+
+/// The source code of one branch or version, as GitHub packs it.
+fn source_code(
+    net: &Net,
+    sites: &Sites,
+    (owner, repo): (&str, &str),
+    version: &str,
+    project: &Value,
+) -> Result<Offer> {
+    let mut parts = vec!["repos", owner, repo, "zipball"];
+    // A branch name can hold slashes.
+    parts.extend(version.split('/'));
+    let url = address(&sites.github, &parts, &[])?;
+    let hint = project["size"].as_u64().map(|kb| {
+        format!(
+            "GitHub packs the source code when asked, so it can't tell the size before. \
+             The project with its whole history takes about {} MB there, and one version \
+             is usually much smaller.",
+            kb.div_ceil(1024)
+        )
+    });
+    let safe = version.replace(
+        |c: char| !c.is_ascii_alphanumeric() && !"-_.".contains(c),
+        "-",
+    );
+    Ok(Offer {
+        host: net
+            .parse(url.as_str())?
+            .host_str()
+            .unwrap_or_default()
+            .to_owned(),
+        url: url.into(),
+        name: format!("{repo}-{safe}.zip"),
+        size: None,
+        checksum: None,
+        hint: hint.unwrap_or_default(),
+    })
+}
+
+/// A link to a project's page on GitHub leads to its source code. `None` for
+/// any other link, also for one to a single file on GitHub.
+pub async fn source_of_link(net: &Net, sites: &Sites, link: &str) -> Result<Option<Offer>> {
+    let Ok(url) = net.parse(link) else {
+        return Ok(None);
+    };
+    if !matches!(url.host_str(), Some("github.com" | "www.github.com")) {
+        return Ok(None);
+    }
+    let parts: Vec<&str> = url.path().split('/').filter(|p| !p.is_empty()).collect();
+    let (name, branch) = match parts[..] {
+        [owner, repo] => (format!("{owner}/{repo}"), None),
+        [owner, repo, "tree", branch, ..] => (format!("{owner}/{repo}"), Some(branch)),
+        _ => return Ok(None),
+    };
+    let (owner, repo) = owner_and_repo(&name)?;
+    let project = project(net, sites, owner, repo).await?;
+    let main = text(&project["default_branch"]);
+    let branch = branch.unwrap_or(&main);
+    source_code(net, sites, (owner, repo), branch, &project).map(Some)
 }
 
 /// Accepts `owner/repo` and a link to the project's page.
@@ -259,6 +344,7 @@ pub async fn files(net: &Net, sites: &Sites, package: Package) -> Result<Files> 
             name,
             size,
             checksum,
+            hint: String::new(),
         })
     };
     let mut package = package.clone();
@@ -342,6 +428,14 @@ pub async fn files(net: &Net, sites: &Sites, package: Package) -> Result<Files> 
         }
         Source::Github => {
             let (owner, repo) = owner_and_repo(id)?;
+            let project = project(net, sites, owner, repo).await?;
+            let code = source_code(net, sites, (owner, repo), version, &project)?;
+            if package.name == SOURCE_CODE {
+                return Ok(Files {
+                    package,
+                    files: vec![code],
+                });
+            }
             let url = address(
                 &sites.github,
                 &["repos", owner, repo, "releases", "tags", version],
@@ -361,6 +455,7 @@ pub async fn files(net: &Net, sites: &Sites, package: Package) -> Result<Files> 
                             .and_then(Checksum::sha256),
                     )
                 })
+                .chain([Ok(code)])
                 .collect::<Result<_>>()?
         }
     };
@@ -681,13 +776,56 @@ mod tests {
             "assets": [{"name": "a.exe", "size": 4, "browser_download_url": "BASE/a.exe",
                 "digest": format!("sha256:{}", "ef".repeat(32))}]});
         let site = pretend(vec![
+            (
+                "/repos/o/r",
+                json!({"default_branch": "main", "size": 420, "description": "Walks.",
+                    "license": {"spdx_id": "MIT"}}),
+            ),
             ("/repos/o/r/releases?per_page=10", json!([release])),
             ("/repos/o/r/releases/tags/v1", release),
         ]);
+        // The source code comes first, then what the makers built from it.
         let found = follow(&site, Source::Github, "https://github.com/o/r/issues");
-        assert_eq!(found.package.name, "v1");
-        assert!(found.package.description.contains("test version"));
+        assert_eq!(found.package.description, "Licence: MIT. Walks.");
+        assert_eq!(
+            (found.files.len(), &*found.files[0].name),
+            (1, "r-main.zip")
+        );
+        let (net, sites) = (Net::new(true).unwrap(), sites(&site.base));
+        let release = wait(search(&net, &sites, Source::Github, "o/r"))
+            .unwrap()
+            .remove(1);
+        assert_eq!(release.name, "v1");
+        assert!(release.description.contains("test version"));
+        let found = wait(files(&net, &sites, release)).unwrap();
         assert!(found.files[0].checksum.is_some());
+        assert_eq!(found.files[1].name, "r-v1.zip");
+
+        let link = |link: &str| wait(source_of_link(&net, &sites, link)).unwrap();
+        for (page, end) in [
+            ("https://github.com/o/r", "/repos/o/r/zipball/main"),
+            ("https://github.com/o/r.git", "/repos/o/r/zipball/main"),
+            (
+                "https://github.com/o/r/tree/dev/src",
+                "/repos/o/r/zipball/dev",
+            ),
+        ] {
+            let offer = link(page).unwrap();
+            assert!(offer.url.ends_with(end), "{}", offer.url);
+            assert!(offer.size.is_none() && offer.hint.contains("about 1 MB"));
+        }
+        for other in [
+            "https://github.com/o/r/releases/download/v1/a.exe",
+            "https://github.com/o",
+            "https://github.com.example.com/o/r",
+            "not a link",
+        ] {
+            assert!(link(other).is_none(), "{other}");
+        }
+        assert!(wait(source_of_link(&net, &sites, "https://github.com/o/gone")).is_err());
+        // Only questions so far, no download.
+        let asked = site.requests.lock().unwrap();
+        assert!(asked.iter().all(|r| !r.contains("zipball")), "{asked:?}");
         for bad in ["just-a-name", "a/", "a b/c", "../x"] {
             assert!(owner_and_repo(bad).is_err() || bad == "../x", "{bad}");
         }

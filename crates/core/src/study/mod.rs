@@ -5,8 +5,10 @@ pub mod compare;
 mod evidence;
 pub mod features;
 pub mod markdown;
+mod package;
 mod sources;
 mod texts;
+pub mod whole;
 mod windows;
 
 #[doc(hidden)]
@@ -14,6 +16,7 @@ pub use texts::rows;
 
 use crate::config::Config;
 use crate::folder::{self, FolderReport, Runtime, is_common_library};
+use crate::project::{self, Project};
 use crate::report::{Level, Report};
 use crate::tools::{Status, ToolReport, rea};
 use evidence::{Finder, Found, known_license, same_library};
@@ -45,6 +48,9 @@ pub struct Study {
     pub libraries: Vec<Library>,
     pub parts: Parts,
     pub features: Vec<Feature>,
+    /// What its source code says, when there is any.
+    #[serde(default)]
+    pub project: Option<Project>,
     /// Where the app says in its own words what it is.
     #[serde(default)]
     pub about: Vec<Part>,
@@ -121,6 +127,18 @@ pub struct Parts {
     /// What is in each menu, such as "File: Open, Save".
     #[serde(default)]
     pub menus: Vec<Part>,
+    /// Web addresses that it answers itself, from its source code.
+    #[serde(default)]
+    pub routes: Vec<Part>,
+    /// Tables of its database.
+    #[serde(default)]
+    pub tables: Vec<Part>,
+    /// Settings that it reads from the environment.
+    #[serde(default)]
+    pub variables: Vec<Part>,
+    /// Options for the command line.
+    #[serde(default)]
+    pub options: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +240,23 @@ fn visit(
 }
 
 pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate::Result<Study> {
+    let Subject::File(report, path) = subject else {
+        return study_one(subject, definitions, deep);
+    };
+    let (package, problems) = package::open(report, path);
+    let mut study = match &package {
+        Some(package) => {
+            let mut study = study_one(package.subject(), definitions, deep)?;
+            package.describe(&mut study, report);
+            study
+        }
+        None => study_one(subject, definitions, deep)?,
+    };
+    study.unknowns.splice(0..0, problems);
+    Ok(study)
+}
+
+fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate::Result<Study> {
     let finder = Finder::new(definitions)
         .map_err(|e| crate::config::ConfigError::Features(e.to_string()))?;
     let all = Mutex::new(Found::default());
@@ -230,8 +265,11 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
         all.lock().unwrap_or_else(|e| e.into_inner()).merge(found);
     })?;
     let mut found = all.into_inner().unwrap_or_else(|e| e.into_inner());
+    let is_source = matches!(subject, Subject::Folder(r) if r.project.is_some());
     for name in &names {
-        finder.file_name(name, &mut found);
+        if !is_source || !project::is_aside(name) {
+            finder.file_name(name, &mut found);
+        }
     }
     let guests = folder::bundled(names.iter().map(String::as_str));
     match subject {
@@ -261,6 +299,10 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
             });
         }
     }
+    // The readme at the top speaks for the whole project.
+    found
+        .about
+        .sort_by_key(|a| (a.place.matches('/').count(), a.place.clone()));
     for text in descriptions(subject) {
         evidence::add(&mut found.about, text);
     }
@@ -325,6 +367,10 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
         stack: stack(subject),
         features: collect(definitions, found.evidence, &libraries),
         libraries,
+        project: match subject {
+            Subject::Folder(report) => report.project.clone(),
+            Subject::File(..) => None,
+        },
         parts: found.parts,
         about: found.about,
         topics: found.texts.topics(),
@@ -410,6 +456,13 @@ fn descriptions(subject: Subject) -> Vec<Part> {
         Subject::Folder(report) => main_program(report)
             .and_then(|p| Some((p.about.clone()?, p.path.clone())))
             .into_iter()
+            .chain(report.project.iter().filter_map(|p| p.about.clone()))
+            .chain(
+                report
+                    .card
+                    .iter()
+                    .map(|c| (c.about.clone(), c.place.clone())),
+            )
             .collect::<Vec<_>>(),
     };
     found
@@ -761,10 +814,11 @@ fn facts(subject: Subject) -> Facts {
             let worst = report.programs.first();
             Facts {
                 name: report.name.clone(),
-                description: report
-                    .runtimes
-                    .first()
-                    .map_or_else(|| "Folder without programs".into(), |r| r.name.clone()),
+                description: match (&report.project, report.runtimes.first()) {
+                    (Some(project), _) => source_description(project),
+                    (_, Some(runtime)) => runtime.name.clone(),
+                    _ => "Folder without programs".into(),
+                },
                 size: report.bytes,
                 files: report.files,
                 signing: match all {
@@ -781,6 +835,8 @@ fn facts(subject: Subject) -> Facts {
                 interface: main_program(report).and_then(|p| p.interface.clone()),
                 names: names([
                     Some(&*report.name),
+                    report.card.as_ref().map(|c| &*c.name),
+                    report.project.as_ref().and_then(|p| p.name.as_deref()),
                     main_program(report).and_then(|p| p.product.as_deref()),
                     main_program(report)
                         .and_then(|p| p.path.rsplit('/').next()?.rsplit_once('.'))
@@ -796,6 +852,11 @@ fn facts(subject: Subject) -> Facts {
             }
         }
     }
+}
+
+fn source_description(project: &Project) -> String {
+    let names: Vec<&str> = project.languages.iter().take(2).map(|l| &*l.name).collect();
+    format!("Source code, mostly {}", names.join(" and "))
 }
 
 fn stack(subject: Subject) -> Vec<Runtime> {
@@ -943,17 +1004,22 @@ fn unknowns(
         ));
     }
     // A clean "no" and "nobody looked" are different things.
-    if matches!(subject, Subject::Folder(_)) {
+    let is_source = matches!(subject, Subject::Folder(r) if r.project.is_some());
+    if is_source {
+        add("Basira read the source code as text. It didn't build it, so it can't say whether it works or what it downloads while it is built.".into());
+    } else if matches!(subject, Subject::Folder(_)) {
         add("capa and Detect It Easy only read single files. Drop the main program into Basira by itself for their answers.".into());
     }
-    if !deep {
+    if !deep && !is_source {
         add(
             "Deep mode was off, so REA and the other slow tools did not read the code itself."
                 .into(),
         );
     }
     add("Basira reads files without running them. Anything the app downloads, builds or decides while it runs is not visible.".into());
-    add("Code made smaller for release loses its original names, so a feature can be there without a clue.".into());
+    if !is_source {
+        add("Code made smaller for release loses its original names, so a feature can be there without a clue.".into());
+    }
     list
 }
 
@@ -1033,6 +1099,15 @@ pub fn tool_name(id: &str) -> &str {
 
 /// Looks for any text in names, libraries, functions and contents.
 pub fn search(subject: Subject, text: &str) -> crate::Result<Vec<Hit>> {
+    if let Subject::File(report, path) = subject
+        && let (Some(package), _) = package::open(report, path)
+    {
+        return search_one(package.subject(), text);
+    }
+    search_one(subject, text)
+}
+
+fn search_one(subject: Subject, text: &str) -> crate::Result<Vec<Hit>> {
     let text = text.trim();
     if text.chars().count() < 2 {
         return Ok(Vec::new());

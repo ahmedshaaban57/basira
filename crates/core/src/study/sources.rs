@@ -2,6 +2,7 @@
 //! one, so a large app never sits in memory as a whole. Read-only.
 
 use crate::folder::{self, FolderReport};
+use crate::project;
 use crate::report::{Format, Report};
 use rayon::prelude::*;
 use serde_json::Value;
@@ -33,6 +34,8 @@ pub enum Kind {
     Readme,
     /// Help and settings that people can read.
     Text,
+    /// Source code in this language.
+    Code(&'static str),
 }
 
 pub struct Source<'a> {
@@ -158,7 +161,9 @@ pub fn visit_folder(
         group.par_iter().for_each(|(name, path, kind)| {
             if let Ok(data) = read(path, MAX_FILE) {
                 let ending = crate::identify::extension(name);
-                if matches!(ending.as_str(), "jar" | "ja" | "xpi") {
+                if ending == "apk" {
+                    visit_apk(&data, visit);
+                } else if matches!(ending.as_str(), "jar" | "ja" | "xpi") {
                     visit_archive(name, &data, *kind, visit);
                 } else {
                     // Some apps pack this folder into one file.
@@ -294,6 +299,37 @@ pub fn is_electron(report: &FolderReport) -> bool {
 fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind> {
     let path = relative.to_ascii_lowercase();
     let name = path.rsplit('/').next().unwrap_or(&path);
+    if report.project.is_some() {
+        // How a project is run says little about what it does.
+        let about_work = [
+            "changelog",
+            "changes",
+            "contributing",
+            "code_of_conduct",
+            "security",
+        ];
+        if project::is_aside(relative) || about_work.iter().any(|a| name.starts_with(a)) {
+            return None;
+        }
+        if project::is_manifest(name) {
+            return Some(Kind::Data);
+        }
+        if let Some(language) = project::language(name) {
+            return Some(Kind::Code(language));
+        }
+    }
+    if matches!(name, "manifest.json" | "androidmanifest.xml" | "info.plist")
+        && path.matches('/').count() <= 6
+    {
+        return Some(Kind::Data);
+    }
+    if name.ends_with(".dex") {
+        return Some(Kind::Program { dotnet: false });
+    }
+    // The texts of browser extensions, one folder for each language.
+    if path.contains("_locales/") {
+        return path.contains("_locales/en").then_some(Kind::Text);
+    }
     let depth = path.matches('/').count();
     let is_text = [".txt", ".md", ".html"].iter().any(|e| name.ends_with(e));
     if is_text

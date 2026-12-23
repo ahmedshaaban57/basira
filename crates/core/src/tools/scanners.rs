@@ -131,6 +131,35 @@ pub fn seven_zip(path: &Path, config: &Config) -> ToolReport {
     finish(TOOL, &request, version, output, answer)
 }
 
+/// Unpacks a package into a folder, unless its files need more than `most` bytes.
+pub fn unpack(path: &Path, into: &Path, most: u64, config: &Config) -> Result<(), String> {
+    const TOOL: &str = "7zip";
+    let program = find_seven_zip(config).map_err(|_| {
+        "this kind of package needs 7-Zip, which isn't on this computer.".to_owned()
+    })?;
+    let ask = |order: &str| Run::new(program.clone(), config.timeout(true)).arg(order);
+    let list = ask("l").arg("-slt").arg("-sccUTF-8").arg("-p").arg(path);
+    let list = execute(TOOL, &list).map_err(|report| report.message)?;
+    let size: u64 = list
+        .text()
+        .lines()
+        .filter_map(|l| l.trim_end().strip_prefix("Size = ")?.parse::<u64>().ok())
+        .sum();
+    if size > most {
+        return Err("it needs more room than Basira allows.".into());
+    }
+    let mut to = std::ffi::OsString::from("-o");
+    to.push(into);
+    // An empty password, so that 7-Zip doesn't wait for one.
+    let run = ask("x").arg("-y").arg("-bd").arg("-p").arg(to).arg(path);
+    match execute(TOOL, &run).map_err(|report| report.message)?.end {
+        // 1 means that a few files could not be unpacked.
+        End::Exited(Some(0..=2)) => Ok(()),
+        End::Exited(_) => Err("7-Zip could not open it.".into()),
+        _ => Err("7-Zip took too long.".into()),
+    }
+}
+
 fn packed_files(text: &str) -> Option<(String, Value)> {
     let (head, list) = text.split_once("\n----------")?;
     // For an unknown kind of setup file it only lists the program's own parts.

@@ -41,8 +41,31 @@ export interface Report {
   elapsed_ms: number
 }
 
+/** The main fields. `docs/report-schema.md` describes all of them. */
+export interface Blueprint {
+  schema_version: 'basira.blueprint/2'
+  facts: Record<string, any>
+  features: { id: string; name: string; certainty: 'seen' | 'guessed'; [field: string]: any }[]
+  libraries: { name: string; version: string; license: string; [field: string]: any }[]
+  unknowns: string[]
+  /** Text for an AI helper that plans a new app. */
+  prompt: string
+  [field: string]: any
+}
+
+export interface Comparison {
+  schema_version: 'basira.compare/1'
+  a: Record<string, any>
+  b: Record<string, any>
+  [field: string]: any
+}
+
 /** Studies one file and resolves to the report. The file is never run. */
 export function analyzeFile(path: string, options?: Options): Promise<Report>
+/** Describes how an app is built: a file, or the folder of an installed app. */
+export function blueprint(path: string, options?: Options & { about?: string }): Promise<Blueprint>
+/** Puts two files or folders side by side. */
+export function compare(a: string, b: string, options?: Options): Promise<Comparison>
 /** Lists the outside tools and whether each one is installed. */
 export function toolStatus(options?: Pick<Options, 'config'>): Promise<ToolReport[]>
 /** Version of Basira. */

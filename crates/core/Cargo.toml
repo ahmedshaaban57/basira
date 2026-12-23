@@ -17,6 +17,7 @@ lief = ["dep:lief"]
 
 [dependencies]
 aho-corasick.workspace = true
+flate2.workspace = true
 goblin.workspace = true
 infer.workspace = true
 lief = { workspace = true, optional = true }
