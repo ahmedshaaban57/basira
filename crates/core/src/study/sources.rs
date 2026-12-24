@@ -133,7 +133,16 @@ pub fn visit_folder(
         let kind = if inside.is_some() && name.ends_with(".rb") && !name.contains("test/") {
             Some(Kind::Text)
         } else {
-            choose(name, report, electron).or_else(|| choose(&file.relative, report, electron))
+            choose(name, report, electron)
+                .or_else(|| choose(&file.relative, report, electron))
+                .or_else(|| {
+                    // `Microsoft.PCManager.Web.dll` sounds like a library, but not in PC Manager.
+                    let program = report.programs.iter().find(|p| p.path == file.relative)?;
+                    let dotnet = program.is_dotnet;
+                    let is_own =
+                        !electron && guests.has_own_name(name) && !is_translated_library(name);
+                    is_own.then_some(Kind::Program { dotnet })
+                })
         };
         let Some(kind) = kind else { continue };
         if matches!(kind, Kind::Text | Kind::Readme) && !is_ours(&file.relative) {
@@ -183,7 +192,87 @@ pub fn visit_folder(
             }
         });
     }
-    Ok((files.into_iter().map(|f| f.relative).collect(), notes))
+    let packed = packed_names(&files);
+    let names = files.into_iter().map(|f| f.relative);
+    Ok((names.chain(packed).collect(), notes))
+}
+
+/// Names inside ZIP files that go by another ending, as games keep their data.
+/// Their contents can be packed in ways that Basira doesn't know.
+fn packed_names(files: &[folder::Entry]) -> Vec<String> {
+    const KNOWN: [&str; 14] = [
+        "exe", "dll", "png", "webp", "js", "json", "jar", "apk", "zip", "docx", "xlsx", "pptx",
+        "nupkg", "whl",
+    ];
+    let mut names = Vec::new();
+    for file in files {
+        let ending = crate::identify::extension(&file.relative);
+        if file.online_only || file.size < 100 || KNOWN.contains(&ending.as_str()) {
+            continue;
+        }
+        // One folder for each language, with the same names in it.
+        let mut folders = file.relative.split('/').rev().skip(1);
+        if folders.any(|f| is_language_code(f) && f != "en") {
+            continue;
+        }
+        let Ok(mut open) = std::fs::File::open(&file.path) else {
+            continue;
+        };
+        let mut start = [0; 4];
+        if open.read_exact(&mut start).is_err() || start != *b"PK\x03\x04" {
+            continue;
+        }
+        let Ok(archive) = zip::ZipArchive::new(open) else {
+            continue;
+        };
+        for index in 0..archive.len().min(5000) {
+            if let Some(Ok(name)) = archive.name_for_index(index)
+                && !name.ends_with('/')
+            {
+                names.push(format!("{}/{name}", file.relative));
+            }
+        }
+        if names.len() > 20_000 {
+            break;
+        }
+    }
+    names
+}
+
+/// The texts of a .NET program again in another language: `de/App.resources.dll`.
+fn is_translated_library(path: &str) -> bool {
+    let Some((folder, name)) = path.rsplit_once('/') else {
+        return false;
+    };
+    let folder = folder.rsplit('/').next().unwrap_or(folder);
+    name.to_ascii_lowercase().ends_with(".resources.dll")
+        && is_language_code(folder)
+        && !folder.starts_with("en")
+}
+
+/// `de`, `pt-BR` or `zh-hant`.
+pub fn is_language_code(name: &str) -> bool {
+    let (first, rest) = name.split_once(['-', '_']).unwrap_or((name, ""));
+    first.len() == 2
+        && first.bytes().all(|b| b.is_ascii_lowercase())
+        && (rest.is_empty() || (2..=7).contains(&rest.len()) && rest.is_ascii())
+}
+
+/// The language that a file in an app's own code holds, when many files side by
+/// side do: `build/en-DgG1z_Jc.js`, `i18n/pt-BR.json`.
+pub fn languages(inner: &[(String, usize, usize)]) -> Vec<Option<&str>> {
+    static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?:^|/)([a-z]{2}(?:[-_](?:[A-Z]{2}|Han[st]|419))?)(?:[-.][\w-]{8})?\.(?:m?js|json)$",
+        )
+        .expect("built-in pattern is valid")
+    });
+    let found: Vec<_> = inner
+        .iter()
+        .map(|f| Some(NAME.captures(&f.0)?.get(1)?.as_str()))
+        .collect();
+    let many = found.iter().flatten().count() >= 6 && found.contains(&Some("en"));
+    if many { found } else { vec![None; inner.len()] }
 }
 
 pub fn own_package<'a>(
@@ -223,6 +312,8 @@ struct Guests<'a> {
     report: &'a FolderReport,
     /// Letters of the product and company of the app's main program.
     main: Option<(String, String)>,
+    /// Letters of the names of its main programs, such as `pcmanager`.
+    names: Vec<String>,
 }
 
 fn letters(text: &Option<String>) -> String {
@@ -241,16 +332,36 @@ impl<'a> Guests<'a> {
             .find_map(|l| report.programs.iter().find(|p| p.path == l.path))
             .map(|p| (letters(&p.product), letters(&p.company)))
             .filter(|m| !m.0.is_empty());
+        let names = report
+            .logic
+            .iter()
+            .filter_map(|l| {
+                let file = l.path.rsplit('/').next()?;
+                let name = letters(&Some(
+                    file.rsplit_once('.').map_or(file, |f| f.0).to_owned(),
+                ));
+                // Microsoft writes `MSPaint` in one place and `Paint` in another.
+                let name = name.strip_prefix("ms").unwrap_or(&name).to_owned();
+                (name.len() >= 7).then_some(name)
+            })
+            .collect();
         Self {
             folders: folder::bundled(files.iter().map(|f| f.relative.as_str())),
             report,
             main,
+            names,
         }
     }
 
     fn holds(&self, path: &str) -> bool {
         let path = path.to_ascii_lowercase();
         self.folders.iter().any(|b| path.starts_with(&b.folder))
+    }
+
+    /// Whether a file has the app's own name in its name.
+    fn has_own_name(&self, path: &str) -> bool {
+        let file = letters(&path.rsplit('/').next().map(str::to_owned));
+        self.names.iter().any(|name| file.contains(name))
     }
 
     fn is_foreign(&self, path: &str) -> bool {
@@ -286,6 +397,10 @@ impl<'a> Guests<'a> {
             let mut own = self.report.logic.iter().map(|l| stem(&l.path));
             return !own.any(|o| !o.is_empty() && stem(path).contains(&o));
         };
+        // .NET fills in a file's own name when its makers left these empty.
+        if self.has_own_name(path) {
+            return false;
+        }
         let (its_product, its_company) = (letters(&program.product), letters(&program.company));
         !its_product.is_empty()
             && its_product != *product
@@ -331,7 +446,7 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
         return Some(Kind::Program { dotnet: false });
     }
     // The texts of browser extensions, one folder for each language.
-    if path.contains("_locales/") {
+    if path.contains("_locales/") && name.ends_with(".json") {
         return path.contains("_locales/en").then_some(Kind::Text);
     }
     let depth = path.matches('/').count();
@@ -412,6 +527,9 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
     if web.iter().any(|end| name.ends_with(end)) {
         // Parts made by others say little about this app.
         return (!path.contains("node_modules/")).then_some(Kind::Web);
+    }
+    if is_translated_library(relative) {
+        return None;
     }
     let program = report.programs.iter().find(|p| p.path == relative)?;
     // The main program of an Electron app is Electron itself, which can do
@@ -636,6 +754,60 @@ mod tests {
         }
         assert_eq!(old_versions(&files), ["app-1/"]);
         assert!(old_versions(&files[..1]).is_empty());
+    }
+
+    #[test]
+    fn names_inside_zip_files_with_another_ending_are_read() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let mut files = Vec::new();
+        for relative in ["loc/en/loc.archive", "loc/de/loc.archive", "plain.archive"] {
+            let path = dir.path().join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let mut data = b"no archive, only a long text. ".repeat(9);
+            if relative.starts_with("loc") {
+                let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+                let options = zip::write::SimpleFileOptions::default();
+                writer.start_file("howtoplay_pyramid.bin", options).unwrap();
+                writer.write_all(b"text").unwrap();
+                data = writer.finish().unwrap().into_inner();
+            }
+            std::fs::write(&path, &data).unwrap();
+            files.push(folder::Entry {
+                path,
+                relative: relative.to_owned(),
+                size: data.len() as u64,
+                online_only: false,
+            });
+        }
+        assert_eq!(
+            packed_names(&files),
+            ["loc/en/loc.archive/howtoplay_pyramid.bin"]
+        );
+    }
+
+    #[test]
+    fn language_files_inside_an_app_are_recognised() {
+        let file = |name: &str| (name.to_owned(), 0, 0);
+        let mut list: Vec<_> = [
+            "en-DgG1z_Jc",
+            "te--JqvvPL1",
+            "fr-CA-DvnMEYWw",
+            "zh-Hant-CgLeWZmx",
+            "de",
+            "pt-BR",
+        ]
+        .iter()
+        .map(|n| file(&format!("build/{n}.js")))
+        .collect();
+        list.push(file("build/main-B4qvGjkf.js"));
+        let found = languages(&list);
+        let expected = ["en", "te", "fr-CA", "zh-Hant", "de", "pt-BR"].map(Some);
+        assert_eq!(found[..6], expected);
+        assert_eq!(found[6], None);
+        assert!(languages(&list[..3]).iter().all(Option::is_none));
+        assert!(is_translated_library("app/pt-BR/App.resources.dll"));
+        assert!(!is_translated_library("app/en-US/App.resources.dll"));
     }
 
     #[test]

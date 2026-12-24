@@ -54,6 +54,9 @@ pub struct Study {
     /// Where the app says in its own words what it is.
     #[serde(default)]
     pub about: Vec<Part>,
+    /// The website that its window shows, when it is little more than that.
+    #[serde(default)]
+    pub website: Option<String>,
     /// Words that it uses far more often than ordinary programs do.
     #[serde(default)]
     pub topics: Vec<Topic>,
@@ -363,6 +366,9 @@ fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
     Ok(Study {
         schema_version: SCHEMA_VERSION.to_owned(),
         basira_version: crate::version().to_owned(),
+        website: (found.empty_window && !has_other_screens(&names))
+            .then(|| website(&facts(subject).names, &found.parts.endpoints))
+            .flatten(),
         facts: facts(subject),
         stack: stack(subject),
         features: collect(definitions, found.evidence, &libraries),
@@ -378,6 +384,31 @@ fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
         orders: found.texts.orders(),
         unknowns: unknowns(subject, deep, notes, &guests),
     })
+}
+
+/// Whether an Electron app keeps its screens in a second archive or beside the
+/// first one.
+fn has_other_screens(names: &[String]) -> bool {
+    let own = |n: &&String| !n.contains("node_modules/") && !n.contains("default_app");
+    let archives = names.iter().filter(own).filter(|n| n.ends_with(".asar"));
+    let pages = names.iter().filter(own).any(|n| n.ends_with("/index.html"));
+    archives.count() > 1 || pages
+}
+
+/// The address that has the app's own name.
+fn website(names: &[String], addresses: &[Part]) -> Option<String> {
+    let names: Vec<String> = names.iter().map(|n| letters(n)).collect();
+    let is_own = |address: &&Part| {
+        let mut parts = address.name.rsplit('.');
+        let (Some(end), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
+            return false;
+        };
+        let name = letters(name);
+        name.len() >= 4
+            && end.bytes().all(|b| b.is_ascii_lowercase())
+            && names.iter().any(|n| n.starts_with(&name))
+    };
+    addresses.iter().find(is_own).map(|a| a.name.clone())
 }
 
 /// One line for each library, even when an app holds several versions of it.
@@ -742,6 +773,7 @@ fn from_folder(report: &FolderReport, guests: &[folder::Bundled], found: &mut Fo
         });
     }
     let own: Vec<&str> = report.logic.iter().map(|l| l.path.as_str()).collect();
+    let own_part = OwnPart::new(report);
     for program in &report.programs {
         let lower = program.path.to_ascii_lowercase();
         let file = lower.rsplit('/').next().unwrap_or(&lower);
@@ -755,6 +787,10 @@ fn from_folder(report: &FolderReport, guests: &[folder::Bundled], found: &mut Fo
         if !is_library || own.contains(&&*program.path) || file.starts_with("api-ms-win") {
             continue;
         }
+        let license = known_license(file).map(|l| format!("usually {l}"));
+        if license.is_none() && own_part.fits(program) {
+            continue;
+        }
         found.library(Library {
             name: program
                 .path
@@ -763,11 +799,51 @@ fn from_folder(report: &FolderReport, guests: &[folder::Bundled], found: &mut Fo
                 .unwrap_or_default()
                 .to_owned(),
             version: program.version.clone(),
-            license: known_license(file).map(|l| format!("usually {l}")),
+            license,
             kind: "Program library".into(),
             place: program.path.clone(),
         });
     }
+}
+
+/// Tells the app's own library files, such as `discord_voice.node`, from what it
+/// got from others.
+struct OwnPart {
+    company: Option<String>,
+    names: Vec<String>,
+}
+
+impl OwnPart {
+    fn new(report: &FolderReport) -> Self {
+        let main = |path: &str| report.programs.iter().find(|p| p.path == path);
+        let mut companies = report.logic.iter().filter_map(|l| main(&l.path));
+        // Microsoft makes many libraries that other apps use as well.
+        let company = companies
+            .find_map(|p| p.company.clone().filter(|c| !c.trim().is_empty()))
+            .filter(|c| !c.to_lowercase().contains("microsoft"));
+        let card = report.card.as_ref().map(|c| c.name.clone());
+        let files = report.logic.iter().filter_map(|l| {
+            let file = l.path.rsplit('/').next()?;
+            Some(file.strip_suffix(".exe")?.to_owned())
+        });
+        let names = [Some(report.name.clone()), card].into_iter().flatten();
+        let names = names.chain(files).map(|n| letters(&n));
+        Self {
+            company,
+            names: names.filter(|n| n.len() >= 5).collect(),
+        }
+    }
+
+    fn fits(&self, program: &folder::Program) -> bool {
+        let file = letters(program.path.rsplit('/').next().unwrap_or_default());
+        self.names.iter().any(|n| file.starts_with(n.as_str()))
+            || self.company.is_some() && self.company == program.company
+    }
+}
+
+fn letters(text: &str) -> String {
+    let letters = text.chars().filter(|c| c.is_alphanumeric());
+    letters.flat_map(char::to_lowercase).collect()
 }
 
 /// Libraries that a Mac or iPhone app brings along: frameworks, and the folders

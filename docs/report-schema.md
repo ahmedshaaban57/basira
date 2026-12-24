@@ -255,6 +255,7 @@ Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `
 | `basira_version` | The Basira version that made it |
 | `facts` | `name`, `description`, `size`, `files`, `signing`, `score`, `level`, `reasons`, `sha256`, `interface` and `names` (left out of the prompt) |
 | `about` | Where the app says in its own words what it is |
+| `website` | The website that the app's window shows, when it is little more than that. Otherwise empty |
 | `topics` | Words it uses far more often than ordinary programs do, each with `word` and `count` |
 | `texts` | Some of its own texts, chosen because they hold those words |
 | `orders` | What its buttons, menus or options say, found where many such texts stand together |

@@ -258,3 +258,17 @@ Ahmed said yes to a real download through Studio and to an MCP server, left the 
 - REA is not asked about MSI files any more. It can't read them.
 
 **Tests:** 190 passed, 0 failed (engine 122, command 8 and 1, Studio's Rust 31, screens 17, Node 5, Python 6). In the first full run the engine showed 10 tests fewer than it should: an edit of mine had cut off the line that connects a test file. It was restored and everything ran again. Afterwards, "Installed apps" was used in the real Studio to study Sniffnet, and the real Claude Code did the same from the app's name alone.
+
+## Old weak spots: three apps and the licences (2026-12-24, evening)
+
+Nothing was downloaded. The coordinator passed on that these were part of Ahmed's list for the night.
+
+- **Solitaire** kept its data in ZIP files with the ending `.archive`, packed in a way Basira can't unpack. Basira now reads the names inside such files. The standard texts that ask for consent to ads are left out too. The local AI now says "a collection of card games".
+- **PC Manager:** its makers left the company empty, so .NET wrote each file's own name there, and Basira took the app's files for other people's libraries. Another file starts with `Microsoft.`, which also sounded like a library. A file with the app's own name in its name now counts as the app's. The AI now says that it optimizes the system and cleans up junk.
+- **ChatGPT:** the installed app is a window for `chatgpt.com`. Its files hold nothing about chat. Basira now says so (`website` in `blueprint.json`), and the AI answers "a wrapper around a website". That is right, but with the name hidden nobody can tell which website.
+- **Licences:** VS Code and Discord publish lists of what they use, on this laptop. Their names and licence names, and well-known libraries added from Claude's own knowledge, took `licences.txt` from 1,428 to 4,628 names. On the same 16 apps, unknown licences went from 473 of 1,793 to 191 of 1,823. "Usually" still means the normal licence of that library, not one read from the app.
+- An app's own files, such as `discord_voice.node`, are no longer listed as libraries, unless their maker is Microsoft.
+
+**Checked on all 80 test apps.** Two answers had become wrong. Codex was also called a website window, because its screens are in a second archive (tonight's mistake). Radeon was described as a browser, because a rule for browser add-ons also matched Qt's language files (yesterday's mistake). Both are fixed and were asked again. The other 77 apps were not asked again after these two fixes. Claude judged the answers.
+
+**Tests:** 196 passed, 0 failed (engine 128, command 8 and 1, Studio's Rust 31, screens 17, Node 5, Python 6). New builds of the command, Studio, its setup file and `basira.mcpb`.

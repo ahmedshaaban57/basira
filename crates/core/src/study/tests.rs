@@ -349,3 +349,33 @@ fn lists_what_a_mac_app_brings_along() {
     names.sort();
     assert_eq!(names, ["Keys", "Sparkle"]);
 }
+
+#[test]
+fn the_website_of_a_window_has_the_apps_name() {
+    let list = ["aka.ms", "api.chatty.com", "chatty.com", "google.com"];
+    let list: Vec<_> = list.iter().map(|n| Part::seen(n, "app.asar")).collect();
+    let names = ["Chatty Classic".to_owned()];
+    assert_eq!(super::website(&names, &list).as_deref(), Some("chatty.com"));
+    assert_eq!(super::website(&["Other".to_owned()], &list), None);
+}
+
+#[test]
+fn licences_are_known_for_common_library_files() {
+    use super::evidence::known_license;
+    assert_eq!(known_license("_ssl.pyd"), Some("PSF-2.0"));
+    assert_eq!(
+        known_license("_imaging.cp313-win_amd64.pyd"),
+        Some("MIT-CMU")
+    );
+    assert_eq!(known_license("better_sqlite3.node"), Some("MIT"));
+    assert_eq!(known_license("somebody.dll"), None);
+}
+
+#[test]
+fn screens_in_a_second_archive_count() {
+    let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    let one = ["resources/app.asar", "resources/default_app/index.html"];
+    assert!(!super::has_other_screens(&names(&one)));
+    let two = ["resources/app.asar", "resources/webview.asar"];
+    assert!(super::has_other_screens(&names(&two)));
+}

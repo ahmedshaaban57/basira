@@ -402,7 +402,8 @@ fn card(files: &[Entry]) -> Option<Card> {
         let get = |tag: &str| {
             let start = text.find(&format!("<{tag}>"))? + tag.len() + 2;
             let end = text[start..].find('<')?;
-            Some(text[start..start + end].to_owned())
+            let text = text[start..start + end].replace("&apos;", "'");
+            Some(text.replace("&quot;", "\"").replace("&amp;", "&"))
         };
         return made(get("DisplayName"), get("Description"), file);
     }

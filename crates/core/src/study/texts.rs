@@ -280,7 +280,31 @@ fn watched_blocks(data: &[u8], place: &str) -> HashSet<usize> {
         *counts.entry(hit.start() / BLOCK).or_default() += 1;
     }
     counts.retain(|_, count| *count >= 12);
-    counts.into_keys().collect()
+    let mut blocks: HashSet<usize> = counts.into_keys().collect();
+    // The standard texts that ask whether ads may follow you, word for word the
+    // same in every app and website that shows ads.
+    static CONSENT: LazyLock<AhoCorasick> = LazyLock::new(|| {
+        AhoCorasick::builder()
+            .ascii_case_insensitive(true)
+            .build([
+                "personalised advertising",
+                "personalised ads",
+                "advertising performance",
+                "advertising presented to you",
+                "content presented to you",
+                "advertising can be presented",
+                "legitimate interest",
+                "explained in this notice",
+                "advertising profile",
+            ])
+            .expect("built-in texts are valid")
+    });
+    let mut counts: HashMap<usize, u32> = HashMap::new();
+    for hit in CONSENT.find_iter(data) {
+        *counts.entry(hit.start() / BLOCK).or_default() += 1;
+    }
+    blocks.extend(counts.into_iter().filter(|c| c.1 >= 4).map(|c| c.0));
+    blocks
 }
 
 /// Where a text stands, and whether people were meant to read it there.
@@ -390,6 +414,7 @@ impl Texts {
 
     /// Reads plain bytes and text with two bytes per letter.
     /// `seen` holds the phrases that were counted already.
+    #[cfg(test)]
     pub fn read(&mut self, data: &[u8], place: &str, seen: &mut HashSet<Vec<u8>>) {
         self.read_as(data, place, (false, false), seen);
     }
@@ -1000,6 +1025,18 @@ mod tests {
         };
         assert!(!read("main.js"));
         assert!(read("datadog-agent.exe"));
+    }
+
+    #[test]
+    fn texts_that_ask_for_consent_to_ads_are_left_out() {
+        let notice = "Personalised advertising based on a legitimate interest is explained in this notice.\0".repeat(4);
+        let game = "\0Pick a card from the tableau and move the pyramid cards to the pile.\0";
+        let data = format!("{notice}{}{game}", "\0".repeat(BLOCK));
+        let mut texts = Texts::default();
+        texts.read(data.as_bytes(), "Game.exe", &mut HashSet::new());
+        let chosen = texts.choose();
+        assert!(chosen.iter().all(|t| !t.name.contains("advertising")));
+        assert!(chosen.iter().any(|t| t.name.contains("pyramid")));
     }
 
     #[test]

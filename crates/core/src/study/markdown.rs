@@ -409,6 +409,9 @@ pub fn blueprint(study: &Study, purpose: &str) -> String {
             code(&about.place)
         );
     }
+    if let Some(website) = &study.website {
+        line!(out, "- {}", window_of(&code(website)));
+    }
     if !study.topics.is_empty() {
         let words: Vec<_> = study.topics.iter().map(|t| code(&t.word)).collect();
         line!(
@@ -586,6 +589,12 @@ impl Nameless {
     }
 }
 
+fn window_of(website: &str) -> String {
+    format!(
+        "Its window seems to show the website {website}. What people do in it happens on that site, so the installed files say little about it. The texts below are mostly about the window around it."
+    )
+}
+
 /// The text that asks an AI for a new app of one's own. `purpose` is what the
 /// user says about it, and may be empty.
 pub fn prompt(study: &Study, purpose: &str) -> String {
@@ -623,6 +632,9 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
     }
     for about in study.about.iter().take(4) {
         line!(out, "- It says about itself: {}", hidden.code(&about.name));
+    }
+    if let Some(website) = &study.website {
+        line!(out, "- {}", window_of(&hidden.code(website)));
     }
     match study.facts.interface.as_deref() {
         Some("terminal") => {

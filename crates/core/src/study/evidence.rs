@@ -45,6 +45,8 @@ pub struct Found {
     pub texts: Texts,
     /// Names of the app's own files and folders.
     pub paths: Vec<String>,
+    /// Its window has hardly any code of its own.
+    pub empty_window: bool,
     /// Where the app says in its own words what it is.
     pub about: Vec<Part>,
     /// Licences from the lists of other people's packages that apps ship.
@@ -59,6 +61,7 @@ impl Found {
         }
         self.texts.merge(other.texts);
         self.paths.extend(other.paths);
+        self.empty_window |= other.empty_window;
         self.notices.extend(other.notices);
         other
             .about
@@ -212,6 +215,7 @@ impl<'a> Finder<'a> {
                 self.text(source, &mut found);
                 web_code(source, &mut found);
                 app_texts(source, &mut found);
+                found.empty_window = has_empty_window(source);
             }
             Kind::Java => {
                 for (name, start, end) in &source.inner {
@@ -449,18 +453,54 @@ fn app_texts(source: &Source, found: &mut Found) {
             .read_as(source.data, source.name, (is_help, source.main), &mut seen);
         return;
     }
-    for (name, start, end) in &source.inner {
+    let languages = super::sources::languages(&source.inner);
+    for ((name, start, end), language) in source.inner.iter().zip(languages) {
         let lower = name.to_ascii_lowercase();
-        let skip = lower.contains("node_modules/")
+        // The same texts again in other languages.
+        let skip = language.is_some_and(|l| !l.starts_with("en"))
+            || lower.contains("node_modules/")
             || lower.contains("licen")
             || JAVA.iter().any(|j| lower.starts_with(j.0));
         if !skip {
             let place = format!("{}/{name}", source.name);
-            found
-                .texts
-                .read(&source.data[*start..*end], &place, &mut seen);
+            let kind = (language.is_some(), false);
+            let data = &source.data[*start..*end];
+            found.texts.read_as(data, &place, kind, &mut seen);
         }
     }
+}
+
+/// Whether an Electron app opens an address and brings no screens for it, so
+/// that what people see comes from a website.
+fn has_empty_window(source: &Source) -> bool {
+    let read = |wanted: &str| {
+        let file = source.inner.iter().find(|f| f.0 == wanted)?;
+        serde_json::from_slice::<Value>(&source.data[file.1..file.2]).ok()
+    };
+    let package = read("package.json").unwrap_or_default();
+    let main = package["main"].as_str().unwrap_or_default();
+    let Some((folder, _)) = main.trim_start_matches("./").rsplit_once('/') else {
+        return false;
+    };
+    let folder = format!("{folder}/");
+    let (mut screens, mut opens) = (0, false);
+    for (name, start, end) in &source.inner {
+        let is_page = name.ends_with(".html");
+        let is_code = name.ends_with(".js") || name.ends_with(".mjs");
+        if name.starts_with("node_modules/") || !is_page && !is_code {
+            continue;
+        }
+        if !name.starts_with(&folder) {
+            screens += end - start;
+        } else if is_page {
+            // Screens and inner code share a folder, so sizes tell nothing.
+            return false;
+        } else {
+            let data = &source.data[*start..*end];
+            opens |= memchr::memmem::find(data, b"loadURL(").is_some();
+        }
+    }
+    opens && screens < 60_000
 }
 
 /// Java packages that many apps contain: folder, name and licence.
@@ -614,6 +654,7 @@ pub fn usual_license(kind: &str, name: &str) -> Option<&'static str> {
         "Go module" => "go",
         "npm package" => "npm",
         ".NET package" => "net",
+        "Java library" => "java",
         "Library file" => "dll",
         _ => return None,
     };
@@ -1032,7 +1073,14 @@ fn program_text(kind: StringKind, text: &str, place: &str, parts: &mut Parts) {
 
 /// The licence that a library file with this name normally has.
 pub fn known_license(file: &str) -> Option<&'static str> {
-    let stem = file.trim_end_matches(".dll").trim_end_matches(".DLL");
+    // Python's own parts end in `.pyd`, some with a mark such as `.cp313-win_amd64`.
+    let stem = match file.rsplit_once('.') {
+        Some((stem, end)) if matches!(&*end.to_ascii_lowercase(), "dll" | "node") => stem,
+        Some((stem, end)) if end.eq_ignore_ascii_case("pyd") => {
+            stem.split_once('.').map_or(stem, |s| s.0)
+        }
+        _ => file,
+    };
     usual_license("Library file", stem).or_else(|| {
         // A .NET library file has the name of its package.
         let package = usual_license(".NET package", stem);
