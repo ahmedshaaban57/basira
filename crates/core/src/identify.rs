@@ -114,8 +114,31 @@ static MARKS: LazyLock<Vec<(&str, Vec<u8>)>> = LazyLock::new(|| {
     .into()
 });
 
+/// Whether an Apple program uses one of the system's frameworks.
+fn uses(structure: &Structure, framework: &str) -> bool {
+    let path = format!("/System/Library/Frameworks/{framework}.framework/");
+    structure.libraries.iter().any(|l| l.starts_with(&path))
+}
+
 fn built_with(data: &[u8], structure: Option<&Structure>) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
+    if let Some(s) = structure.filter(|s| s.kind == "mach-o") {
+        for (framework, name) in [
+            ("AppKit", "AppKit (Apple's classic Mac windows)"),
+            ("UIKit", "UIKit (Apple's classic iPhone screens)"),
+            ("SwiftUI", "SwiftUI (Apple's newer way to make screens)"),
+        ] {
+            if uses(s, framework) {
+                found.push(name.to_owned());
+            }
+        }
+        let has = |name: &str| s.libraries.iter().any(|l| l.ends_with(name));
+        if has("/libswiftCore.dylib") {
+            found.push("Swift".to_owned());
+        } else if has("/libobjc.A.dylib") {
+            found.push("Objective-C".to_owned());
+        }
+    }
     for (name, mark) in MARKS.iter() {
         if !found.iter().any(|f| f == name) && memmem::find(data, mark).is_some() {
             found.push((*name).to_owned());
@@ -152,7 +175,14 @@ fn detect(
             "pe32" => (Format::Pe32, format!("Windows 32-bit {what} ({arch})")),
             "pe32+" => (Format::Pe32Plus, format!("Windows 64-bit {what} ({arch})")),
             "elf" => (Format::Elf, format!("Linux {what} ({arch})")),
-            _ => (Format::MachO, format!("macOS {what} ({arch})")),
+            _ => {
+                let system = if uses(s, "UIKit") && !uses(s, "AppKit") {
+                    "iPhone or iPad"
+                } else {
+                    "macOS"
+                };
+                (Format::MachO, format!("{system} {what} ({arch})"))
+            }
         };
     }
     if data.starts_with(b"dex\n") {

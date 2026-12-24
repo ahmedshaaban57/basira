@@ -331,3 +331,21 @@ fn a_zip_from_github_is_studied_like_the_project_inside() {
     assert!(study.facts.description.starts_with("ZIP archive. Inside:"));
     assert!(study.unknowns.iter().any(|u| u.contains("deleted")));
 }
+
+#[test]
+fn lists_what_a_mac_app_brings_along() {
+    let dir = tempfile::tempdir().unwrap();
+    for folder in [
+        "A.app/Frameworks/Sparkle.framework/B",
+        "A.app/Keys_Keys.bundle",
+        "A.app/x",
+    ] {
+        std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+    }
+    let mut names: Vec<_> = super::apple_parts(dir.path())
+        .into_iter()
+        .map(|p| p.0)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Keys", "Sparkle"]);
+}

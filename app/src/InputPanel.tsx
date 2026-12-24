@@ -2,6 +2,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
 import type { Case } from './api'
+import { Installed } from './Installed'
 import { LinkForm, NameForm } from './Online'
 
 export function InputPanel(props: {
@@ -12,8 +13,8 @@ export function InputPanel(props: {
 }) {
   const { busy, onAdd, onProblem } = props
   const [over, setOver] = useState(false)
-  const [online, setOnline] = useState<'link' | 'name' | null>(null)
-  const toggle = (what: 'link' | 'name') => setOnline(online === what ? null : what)
+  const [online, setOnline] = useState<'apps' | 'link' | 'name' | null>(null)
+  const toggle = (what: 'apps' | 'link' | 'name') => setOnline(online === what ? null : what)
   const done = (c: Case) => {
     setOnline(null)
     props.onCase(c)
@@ -47,6 +48,9 @@ export function InputPanel(props: {
         <button disabled={busy} onClick={() => browse(true)}>
           Browse folders
         </button>
+        <button aria-expanded={online === 'apps'} onClick={() => toggle('apps')}>
+          Installed apps
+        </button>
         <button aria-expanded={online === 'link'} onClick={() => toggle('link')}>
           Paste a link
         </button>
@@ -54,6 +58,16 @@ export function InputPanel(props: {
           Type a name
         </button>
       </div>
+      {online === 'apps' && (
+        <Installed
+          busy={busy}
+          onProblem={onProblem}
+          onAdd={(paths) => {
+            setOnline(null)
+            onAdd(paths)
+          }}
+        />
+      )}
       {online === 'link' && <LinkForm onCase={done} />}
       {online === 'name' && <NameForm onCase={done} />}
     </section>

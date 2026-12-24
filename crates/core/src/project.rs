@@ -239,6 +239,12 @@ pub(crate) fn is_project(files: &[Entry]) -> bool {
     if files.iter().any(crate::folder::is_extension) && !has("package.json") {
         return false;
     }
+    // So is the web code inside a finished Mac or iPhone app.
+    if !files.iter().any(|f| is_manifest(&name(&f.relative)))
+        && crate::folder::apple_info(files).is_some()
+    {
+        return false;
+    }
     for file in files {
         let (path, name) = (file.relative.as_str(), name(&file.relative));
         let lower = path.to_ascii_lowercase();

@@ -277,11 +277,19 @@ export interface Config {
   network: { allow_http: boolean; ask_over_mb: number } & Record<LookupService, { enabled: boolean; key: string }>
 }
 
+export interface InstalledApp {
+  name: string
+  version: string | null
+  publisher: string | null
+  folder: string
+}
+
 export const api = {
   version: () => invoke<string>('app_version'),
   cases: () => invoke<Case[]>('list_cases'),
   details: (id: string) => invoke<Details>('get_case', { id }),
   add: (paths: string[]) => invoke<{ cases: Case[]; problems: string[] }>('add_paths', { paths }),
+  installed: () => invoke<InstalledApp[]>('installed_apps'),
   rescan: (id: string, deep: boolean) => invoke<Case>('rescan', { id, deep }),
   remove: (id: string) => invoke<void>('remove_case', { id }),
   settings: () => invoke<{ path: string | null; config: Config }>('get_settings'),

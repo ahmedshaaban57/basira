@@ -43,6 +43,12 @@ tools say:
 | `--rules DIR` | use the YARA rules in that folder |
 | `--json` | get the full report, described in `docs/report-schema.md` |
 
+Find an installed app's folder by its name (without a name it lists them all):
+
+```powershell
+.\target\release\basira.exe apps obsidian
+```
+
 See which tools are installed:
 
 ```powershell
@@ -82,9 +88,10 @@ Run every test (offline):
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
 
-Add `--json` to `scan`, `blueprint`, `compare` or `tools` to get the answer as data for
+Add `--json` to `scan`, `blueprint`, `compare`, `apps` or `tools` to get the answer as data for
 another app. **`docs/CONNECT.md` explains how any app can use Basira**, with two
-small programs to copy from.
+small programs to copy from. It also shows how to connect Claude or another AI app,
+which can then use Basira by itself (`basira.exe mcp`).
 
 ### From Node.js
 

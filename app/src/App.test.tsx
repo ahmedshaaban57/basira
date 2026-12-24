@@ -1,6 +1,6 @@
 import { emit } from '@tauri-apps/api/event'
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import type { Case, Details, Offer, Report } from './api'
 import { App } from './App'
@@ -135,6 +135,11 @@ beforeEach(() => {
     (cmd, args: any) => {
       calls.push({ cmd, args })
       switch (cmd) {
+        case 'installed_apps':
+          return [
+            { name: 'Bee', version: '2.0', publisher: 'Hive', folder: 'C:\\Bee' },
+            { name: 'Paint', version: null, publisher: null, folder: 'C:\\Paint' },
+          ]
         case 'app_version':
           return '0.1.0'
         case 'list_cases':
@@ -378,6 +383,17 @@ test('a GitHub link says what is known before the download', async () => {
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download' }).disabled).toBe(true)
   expect(asked('download')).toEqual([])
   Object.assign(offer, { size: known, hint: old })
+})
+
+test('an installed app can be picked by its name', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Installed apps' }))
+  await screen.findByRole('button', { name: /^Paint/ })
+  fireEvent.change(screen.getByLabelText('Find an installed app'), { target: { value: 'hive' } })
+  expect(screen.queryByRole('button', { name: /^Paint/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Bee/ }))
+  await waitFor(() => expect(asked('add_paths')[0].args).toEqual({ paths: ['C:\\Bee'] }))
+  expect(screen.queryByLabelText('Find an installed app')).toBeNull()
 })
 
 test('a name leads to a list, then to its files', async () => {

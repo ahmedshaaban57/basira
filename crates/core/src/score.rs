@@ -379,9 +379,13 @@ fn program_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
         s.sections.iter().find(|s| test(s)).map(|s| s.name.clone())
     };
 
-    if let Some(name) = section(&|s| {
-        s.permissions.ends_with('x') && s.file_size >= 1024 && s.entropy > PACKED_ENTROPY
-    }) {
+    // Apple keeps constants and texts in the same block as code.
+    let is_code = |s: &crate::report::Section| {
+        s.permissions.ends_with('x') && (!s.name.starts_with("__") || s.name.ends_with(",__text"))
+    };
+    if let Some(name) =
+        section(&|s| is_code(s) && s.file_size >= 1024 && s.entropy > PACKED_ENTROPY)
+    {
         add(
             "packed_code",
             20,

@@ -233,3 +233,28 @@ Ahmed asked that any app can plug into Basira, and that Basira studies all types
 - Setup files made with Inno Setup and others stay closed, because 7-Zip can't open them. The advice is to add the installed folder.
 - Folders that tools made or downloaded (`node_modules`, `target`, `dist`) are left out and named.
 - GitHub doesn't tell the size of source code before the download. Studio shows the size of the whole history and asks for a second yes.
+
+## AI apps can use Basira, installed apps, MSI, Mac and iPhone (2026-12-24)
+
+Ahmed said yes to a real download through Studio and to an MCP server, left the laptop on for the night, and accepted small downloads that the work needs. A usage limit stopped the work twice, the second time for most of the day.
+
+**AI connection:** `basira mcp` (`crates/cli/src/mcp.rs`) speaks the Model Context Protocol over standard input and output, the version of 2026-07-28 and the older ones. It is written by hand with `serde_json`, so it needed no new package. Five tools, all read-only. The real Claude Code was started once with only this connection: it called `study_app` and `find_in_app` by itself and answered both questions correctly. `scripts/make_mcpb.py` packs it as `dist/basira.mcpb` for the Claude app. The packed program was started and answered, but the file was not installed in the app: that is Ahmed's step.
+
+**Installed apps:** `installed.rs` reads Windows' own lists (setup programs and Store packages) and finds each app's folder: 100 apps on this laptop. It is in the command (`basira apps`), in the AI connection (`list_apps`) and in Studio (the button "Installed apps").
+
+**MSI:** the files inside had code names such as `fil121B12`. `msi.rs` reads the package's own tables, so they get their real names and folders. Nine packages from Windows' setup folder were tried, read-only. MySQL Workbench went from 52 files with code names to 5,002 real ones. Short copies that hold no files now say so and list the names.
+
+**Mac and iPhone:** three real packages showed that Basira opened them but understood little. It called an iPhone app source code, missed the bundled parts, and called a normal section packed (20 points). Now it reads `Info.plist`, recognises AppKit, UIKit, SwiftUI, Swift and Objective-C, lists frameworks and Swift packages, and finds features by Apple's names. The package `plist` (MIT) was already here for Tauri.
+
+**First download through Studio:** the source of `BurntSushi/walkdir`, 152,900 bytes. Studio asked twice, saved it read-only, and studied it. The first scan took 37 s, because the outside tools start slowly after a break. The second took 14 s.
+
+**Downloaded:** walkdir 0.15 MB, Rectangle 2.0.7 as DMG and PKG 5.5 MB each, iSH for iPhone 4.2 MB, and under 0.2 MB of specification pages and GitHub answers. Rectangle's two files match the checksums GitHub gives. GitHub gives none for iSH. All in `target/`, only read, never run.
+
+**Mistake found:** the first version of the AI connection gave no answer to a message without a method, and my test then waited for ever. Both are fixed, and the test now stops after a minute.
+
+**Choices made**
+- An AI gets the quick study unless it asks for more, one study runs at a time, and answers are cut at 60,000 bytes.
+- The app list leaves out Windows' own parts, updates, and Store packages without an app of their own.
+- REA is not asked about MSI files any more. It can't read them.
+
+**Tests:** 190 passed, 0 failed (engine 122, command 8 and 1, Studio's Rust 31, screens 17, Node 5, Python 6). In the first full run the engine showed 10 tests fewer than it should: an edit of mine had cut off the line that connects a test file. It was restored and everything ran again. Afterwards, "Installed apps" was used in the real Studio to study Sniffnet, and the real Claude Code did the same from the app's name alone.

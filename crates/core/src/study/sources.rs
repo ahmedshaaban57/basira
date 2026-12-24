@@ -265,6 +265,10 @@ impl<'a> Guests<'a> {
             "networkinformation/",
         ];
         let lower = path.to_ascii_lowercase();
+        // What a Mac or iPhone app brings along.
+        if lower.contains(".framework/") {
+            return true;
+        }
         let is_library = lower.ends_with(".dll");
         if is_library && QT.iter().any(|f| lower.contains(f)) {
             return self.report.runtimes.iter().any(|r| r.name == "Qt");

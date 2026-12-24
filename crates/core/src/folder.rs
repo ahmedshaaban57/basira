@@ -406,6 +406,20 @@ fn card(files: &[Entry]) -> Option<Card> {
         };
         return made(get("DisplayName"), get("Description"), file);
     }
+    if let Some((file, info)) = apple_info(files) {
+        let get = |key: &str| Some(info.get(key)?.as_string()?.to_owned());
+        // What it tells people when it asks for something, such as the camera.
+        let mut asks: Vec<&str> = info
+            .iter()
+            .filter(|(key, _)| key.ends_with("UsageDescription"))
+            .filter_map(|(_, value)| value.as_string())
+            .collect();
+        asks.sort_unstable();
+        asks.dedup();
+        asks.truncate(4);
+        let name = get("CFBundleDisplayName").or_else(|| get("CFBundleName"));
+        return made(name, Some(asks.join(" ")), file);
+    }
     let file = first(".desktop")?;
     let text = read(file)?;
     let get = |key: &str| {
@@ -415,10 +429,27 @@ fn card(files: &[Entry]) -> Option<Card> {
     made(get("Name="), get("Comment="), file)
 }
 
+/// The `Info.plist` of the outermost Mac or iPhone app.
+pub(crate) fn apple_info(files: &[Entry]) -> Option<(&Entry, plist::Dictionary)> {
+    let mut lists: Vec<&Entry> = files
+        .iter()
+        .filter(|f| file_name(&f.relative) == "Info.plist" && f.size < 1024 * 1024)
+        .filter(|f| !f.online_only)
+        .collect();
+    lists.sort_by_key(|f| (f.relative.matches('/').count(), &f.relative));
+    lists.into_iter().take(20).find_map(|f| {
+        let info = plist::Value::from_file(&f.path).ok()?.into_dictionary()?;
+        // Source code has one with blanks to fill in, and parts have one too.
+        let program = info.get("CFBundleExecutable")?.as_string()?;
+        let is_app = info.get("CFBundlePackageType")?.as_string()? == "APPL";
+        (is_app && !program.contains("$(")).then_some((f, info))
+    })
+}
+
 /// A program that people can start, on any system.
 pub(crate) fn is_startable(program: &Program) -> bool {
     program.path.to_ascii_lowercase().ends_with(".exe")
-        || ["Linux program", "macOS program"]
+        || ["Linux program", "macOS program", "iPhone or iPad program"]
             .iter()
             .any(|p| program.description.starts_with(p))
 }
@@ -675,6 +706,7 @@ fn runtimes(files: &[Entry], programs: &[Program]) -> Vec<Runtime> {
         for program in programs {
             let path = program.path.to_ascii_lowercase();
             let own = is_startable(program)
+                && !path.contains(".framework/")
                 && !is_helper(file_name(&path))
                 && !bundled.iter().any(|b| path.starts_with(&b.folder));
             for name in program.built_with.iter().filter(|_| own) {
@@ -1000,6 +1032,24 @@ mod tests {
             pair("Notesy", "Write notes")
         );
         assert_eq!(look(&[("a.txt", "Name=no")]), None);
+        let info = |kind: &str| {
+            format!(
+                "<plist version=\"1.0\"><dict><key>CFBundleName</key><string>Notes</string>\
+                 <key>CFBundleExecutable</key><string>notes</string>\
+                 <key>CFBundlePackageType</key><string>{kind}</string>\
+                 <key>NSCameraUsageDescription</key><string>To add photos.</string></dict></plist>"
+            )
+        };
+        let (app, part) = (info("APPL"), info("FMWK"));
+        assert_eq!(
+            look(&[
+                ("Info.plist", &part),
+                ("Notes.app/Contents/Info.plist", &app)
+            ]),
+            pair("Notes", "To add photos.")
+        );
+        assert_eq!(look(&[("Info.plist", &part)]), None);
+        assert_eq!(look(&[("Info.plist", "bplist00 broken")]), None);
     }
 
     use super::*;

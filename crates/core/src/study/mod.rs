@@ -506,7 +506,10 @@ fn packed_names(tools: &[ToolReport]) -> Vec<String> {
     let files = answer.and_then(|t| t.data.as_ref()?["files"].as_array());
     let names = files.into_iter().flatten();
     names
-        .filter_map(|n| n.as_str().map(str::to_owned))
+        .filter_map(|n| n.as_str())
+        // The tables of an MSI package are no files.
+        .filter(|n| !n.starts_with(['!', '[']) && !n.starts_with("Binary."))
+        .map(str::to_owned)
         .collect()
 }
 
@@ -666,6 +669,10 @@ fn from_report(report: &Report, definitions: &[Definition], found: &mut Found) {
         if library.to_ascii_lowercase().starts_with("api-ms-win") {
             continue;
         }
+        // Parts of the Mac or the iPhone itself.
+        if library.starts_with("/System/Library/") || library.starts_with("/usr/lib/") {
+            continue;
+        }
         let windows = is_windows_library(library);
         found.library(Library {
             name: library.clone(),
@@ -725,6 +732,15 @@ fn from_folder(report: &FolderReport, guests: &[folder::Bundled], found: &mut Fo
             place: guest.folder.clone(),
         });
     }
+    for (name, path) in apple_parts(Path::new(&report.path)) {
+        found.library(Library {
+            license: known_license(&name).map(|l| format!("usually {l}")),
+            name,
+            version: None,
+            kind: "Program library".into(),
+            place: path,
+        });
+    }
     let own: Vec<&str> = report.logic.iter().map(|l| l.path.as_str()).collect();
     for program in &report.programs {
         let lower = program.path.to_ascii_lowercase();
@@ -752,6 +768,29 @@ fn from_folder(report: &FolderReport, guests: &[folder::Bundled], found: &mut Fo
             place: program.path.clone(),
         });
     }
+}
+
+/// Libraries that a Mac or iPhone app brings along: frameworks, and the folders
+/// that Apple's tools make for the files of a Swift package.
+fn apple_parts(folder: &Path) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let walk = walkdir::WalkDir::new(folder).max_depth(7).into_iter();
+    for entry in walk.flatten().filter(|e| e.file_type().is_dir()).take(5000) {
+        let name = entry.file_name().to_string_lossy();
+        let library = if let Some(name) = name.strip_suffix(".framework") {
+            name
+        } else if let Some((package, _)) =
+            name.strip_suffix(".bundle").and_then(|n| n.split_once('_'))
+        {
+            package
+        } else {
+            continue;
+        };
+        let path = entry.path().strip_prefix(folder).unwrap_or(entry.path());
+        let path = path.to_string_lossy().replace('\\', "/");
+        found.push((library.to_owned(), path));
+    }
+    found
 }
 
 fn signing(report: &Report) -> String {

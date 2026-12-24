@@ -9,7 +9,8 @@
 #   libraries    a library that the app ships or names
 #   imports      a Windows function that a program borrows (without A or W)
 #   maybe        a Windows function that window toolkits also use, so a guess
-#   symbols      a name that compilers leave in a program, such as a Go package
+#   symbols      a name that compilers leave in a program, such as a Go package or
+#                an Apple framework
 #   code         text in the app's web code, such as Electron's own names
 #   dotnet       a name that .NET code refers to
 #   capa         part of the name of something capa found
@@ -30,6 +31,7 @@ code = ["autoUpdater", "checkForUpdates", "quitAndInstall"]
 files = ["app-update.yml", "squirrel.exe", "winsparkle.dll", "updater.exe"]
 strings = ["latest.yml", "appcast.xml", "check for updates"]
 rea = ["update"]
+symbols = ["/Sparkle.framework/"]
 
 [[feature]]
 id = "tray_icon"
@@ -41,6 +43,7 @@ libraries = ["tray-icon", "pystray", "systray"]
 imports = ["Shell_NotifyIcon"]
 code = [".Tray(", "setContextMenu("]
 dotnet = ["NotifyIcon"]
+symbols = ["OBJC_CLASS_$_NSStatusBar"]
 
 [[feature]]
 id = "notifications"
@@ -54,6 +57,7 @@ dotnet = ["ToastNotification"]
 rea = ["notif"]
 permissions = ["POST_NOTIFICATIONS", '"notifications"']
 strings = ["ToastGeneric", "Windows.UI.Notifications"]
+symbols = ["/UserNotifications.framework/"]
 
 [[feature]]
 id = "login_google"
@@ -86,6 +90,7 @@ dotnet = ["CopyFromScreen", "GraphicsCaptureItem"]
 capa = ["capture screenshot"]
 permissions = ["FOREGROUND_SERVICE_MEDIA_PROJECTION", '"desktopCapture"', '"tabCapture"']
 strings = ["GraphicsCaptureSession", "IDXGIOutputDuplication"]
+symbols = ["/ScreenCaptureKit.framework/"]
 
 [[feature]]
 id = "camera_microphone"
@@ -99,6 +104,7 @@ code = ["getUserMedia", "MediaRecorder("]
 dotnet = ["MediaCapture", "WaveInEvent"]
 capa = ["capture microphone", "capture webcam"]
 permissions = ["permission.CAMERA", "RECORD_AUDIO", "NSCameraUsageDescription", "NSMicrophoneUsageDescription"]
+symbols = ["OBJC_CLASS_$_AVCaptureSession"]
 
 [[feature]]
 id = "file_sync"
@@ -109,6 +115,7 @@ check = "A change on one device arrives on the other, and two changes to the sam
 libraries = ["@aws-sdk/client-s3", "aws-sdk", "awssdk.s3", "azure.storage.blobs", "dropbox", "@google-cloud/storage", "firebase", "webdav", "chokidar", "boto3"]
 imports = ["CfRegisterSyncRoot", "CfConnectSyncRoot"]
 strings = ["api.dropboxapi.com", "www.googleapis.com/drive", "graph.microsoft.com", ".s3.amazonaws.com", "firebasestorage.googleapis.com"]
+symbols = ["/CloudKit.framework/"]
 
 [[feature]]
 id = "file_watching"
@@ -123,7 +130,7 @@ dotnet = ["FileSystemWatcher"]
 
 [[feature]]
 id = "start_with_windows"
-name = "Starts with Windows"
+name = "Starts with the computer"
 about = "It can start by itself when the computer starts."
 build = "Electron's setLoginItemSettings, the Tauri autostart plugin, or auto-launch"
 check = "It is off at first, can be switched on and off, and after a restart of Windows it does what was chosen."
@@ -133,6 +140,7 @@ rea = ["login", "startup"]
 capa = ["persist via run registry key", "persist via startup"]
 permissions = ["RECEIVE_BOOT_COMPLETED"]
 strings = ['CurrentVersion\Run', "openAtLogin"]
+symbols = ["OBJC_CLASS_$_SMAppService"]
 
 [[feature]]
 id = "global_shortcuts"
@@ -144,6 +152,7 @@ libraries = ["global-hotkey", "tauri-plugin-global-shortcut", "iohook", "uiohook
 imports = ["RegisterHotKey"]
 code = ["globalShortcut"]
 dotnet = ["RegisterHotKey"]
+symbols = ["_RegisterEventHotKey"]
 
 [[feature]]
 id = "clipboard"
@@ -155,6 +164,7 @@ libraries = ["arboard", "clipboardy", "pyperclip", "tauri-plugin-clipboard-manag
 imports = ["SetClipboardData", "GetClipboardData", "AddClipboardFormatListener"]
 code = ["navigator.clipboard", "clipboard.writeText", "clipboard.readText"]
 capa = ["clipboard"]
+symbols = ["OBJC_CLASS_$_NSPasteboard", "OBJC_CLASS_$_UIPasteboard"]
 
 [[feature]]
 id = "drag_and_drop"
@@ -229,6 +239,7 @@ imports = ["sqlite3_open", "sqlite3_open_v2", "sqlite3_prepare_v2"]
 code = ["indexedDB"]
 capa = ["sqlite"]
 strings = ["SQLite format 3", "CREATE TABLE IF NOT EXISTS"]
+symbols = ["/usr/lib/libsqlite3.dylib", "/CoreData.framework/"]
 
 [[feature]]
 id = "settings"
@@ -240,6 +251,7 @@ libraries = ["electron-store", "conf", "confy", "tauri-plugin-store"]
 imports = ["WritePrivateProfileString", "GetPrivateProfileString"]
 code = ["localStorage.setItem"]
 dotnet = ["ApplicationSettingsBase"]
+symbols = ["OBJC_CLASS_$_NSUserDefaults"]
 
 [[feature]]
 id = "password_storage"
@@ -251,6 +263,7 @@ libraries = ["github.com/zalando/go-keyring", "github.com/danieljoos/wincred", "
 imports = ["CredWrite", "CredRead", "CryptProtectData", "NCryptProtectSecret"]
 code = ["safeStorage"]
 dotnet = ["ProtectedData", "PasswordVault"]
+symbols = ["_SecItemAdd"]
 
 [[feature]]
 id = "encryption"
@@ -263,6 +276,7 @@ imports = ["BCryptEncrypt", "CryptEncrypt", "NCryptEncrypt"]
 code = ["createCipheriv", "crypto.subtle"]
 dotnet = ["AesGcm", "AesManaged", "CryptoStream"]
 capa = ["encrypt data"]
+symbols = ["/CryptoKit.framework/"]
 
 [[feature]]
 id = "web_requests"
@@ -276,6 +290,7 @@ code = ["XMLHttpRequest", "fetch("]
 dotnet = ["HttpClient", "WebClient"]
 capa = ["send http request", "receive http response", "connect to http server"]
 permissions = ["permission.INTERNET"]
+symbols = ["OBJC_CLASS_$_NSURLSession"]
 
 [[feature]]
 id = "live_connection"
@@ -321,6 +336,7 @@ libraries = ["webview2loader", "microsoft.web.webview2", "libcef", "cefsharp", "
 code = ["WebContentsView", "BrowserView", "<webview"]
 dotnet = ["WebView2", "WebBrowser"]
 strings = ["CreateCoreWebView2EnvironmentWithOptions"]
+symbols = ["/WebKit.framework/"]
 
 [[feature]]
 id = "plugins"
@@ -344,6 +360,7 @@ libraries = ["pdfjs-dist", "pdf-lib", "pdfkit", "jspdf", "pdfium", "pdfsharp", "
 code = ["printToPDF", "pdfjsLib", "getDocument({"]
 files = ["pdf.worker.js", "pdf.worker.min.js", "pdfium.dll"]
 strings = ["%PDF-1."]
+symbols = ["/PDFKit.framework/"]
 
 [[feature]]
 id = "printing"
@@ -354,6 +371,7 @@ check = "The preview matches the paper, and cancelling prints nothing."
 imports = ["PrintDlg", "PrintDlgEx", "StartDoc", "StartDocPrinter"]
 code = ["window.print(", "webContents.print("]
 dotnet = ["PrintDocument"]
+symbols = ["OBJC_CLASS_$_NSPrintOperation", "OBJC_CLASS_$_UIPrintInteractionController"]
 
 [[feature]]
 id = "archives"
@@ -387,6 +405,7 @@ maybe = ["PlaySound"]
 code = ["MediaSource("]
 files = ["ffmpeg.exe", "ffprobe.exe"]
 dotnet = ["MediaElement", "MediaPlayer"]
+symbols = ["OBJC_CLASS_$_AVPlayer"]
 
 [[feature]]
 id = "ai_models"
@@ -395,7 +414,7 @@ about = "It uses AI, on this computer or online."
 build = "Ollama or llama.cpp on the computer, or an online API with your own key"
 check = "An answer arrives word by word, can be stopped, and a missing model or key gives a clear message."
 libraries = ["onnxruntime", "onnxruntime-node", "microsoft.ml.onnxruntime", "directml", "llama", "ggml", "openai", "@anthropic-ai/sdk", "anthropic", "torch", "tensorflow", "tensorflowlite", "langchain", "ollama", "transformers", "github.com/ollama/ollama"]
-symbols = ["llama_model_load", "ggml_backend_"]
+symbols = ["/CoreML.framework/", "llama_model_load", "ggml_backend_"]
 strings = ["api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "127.0.0.1:11434", "localhost:11434", "/v1/chat/completions"]
 
 [[feature]]
@@ -407,6 +426,7 @@ check = "Short and long texts are spoken or understood, and it can be stopped at
 libraries = ["whisper", "vosk", "pyttsx3", "piper", "system.speech", "microsoft.cognitiveservices.speech"]
 code = ["speechSynthesis", "SpeechRecognition"]
 dotnet = ["SpeechSynthesizer"]
+symbols = ["/Speech.framework/", "OBJC_CLASS_$_AVSpeechSynthesizer"]
 
 [[feature]]
 id = "text_in_images"
@@ -417,6 +437,7 @@ check = "A clear picture gives the right text, in each language it promises."
 libraries = ["tesseract", "tesseract.js", "easyocr", "paddleocr", "windows.media.ocr"]
 dotnet = ["OcrEngine"]
 strings = ["Windows.Media.Ocr", "tessdata"]
+symbols = ["OBJC_CLASS_$_VNRecognizeTextRequest"]
 
 [[feature]]
 id = "qr_codes"
@@ -435,6 +456,7 @@ check = "Test payments that succeed, fail and are cancelled each lead to the rig
 libraries = ["stripe", "stripe.net", "@stripe/stripe-js", "@paddle/paddle-js", "billing"]
 permissions = ["vending.BILLING"]
 strings = ["api.stripe.com", "checkout.stripe.com", "api.paddle.com", "api.lemonsqueezy.com", "paypal.com/sdk", "license key", "licence key"]
+symbols = ["/StoreKit.framework/"]
 
 [[feature]]
 id = "languages"
@@ -494,6 +516,7 @@ build = "Chart.js, D3 or Mermaid"
 check = "The numbers in the chart match the data, also with one point, no points and very many."
 libraries = ["chart.js", "d3", "echarts", "plotly.js", "mermaid", "highcharts", "livecharts", "oxyplot", "matplotlib"]
 code = ["mermaid", "d3-force"]
+symbols = ["/Charts.framework/"]
 
 [[feature]]
 id = "graphics_3d"
@@ -504,6 +527,7 @@ check = "It runs smoothly on an ordinary laptop and gives a clear message withou
 libraries = ["three", "babylonjs", "pixi.js", "bevy", "wgpu", "unityplayer", "godot", "sdl2", "sdl3", "glfw3"]
 maybe = ["Direct3DCreate9", "D3D11CreateDevice", "D3D12CreateDevice", "vkCreateInstance", "wglCreateContext"]
 code = ["getContext(\"webgl", "WebGLRenderer"]
+symbols = ["/SceneKit.framework/"]
 
 [[feature]]
 id = "maps_location"
@@ -515,6 +539,7 @@ libraries = ["leaflet", "mapbox-gl", "maplibre-gl", "gmap.net", "play-services-m
 code = ["navigator.geolocation"]
 permissions = ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "NSLocationWhenInUseUsageDescription", '"geolocation"']
 strings = ["tile.openstreetmap.org", "maps.googleapis.com"]
+symbols = ["/MapKit.framework/", "/CoreLocation.framework/"]
 
 [[feature]]
 id = "devices"
@@ -528,6 +553,7 @@ maybe = ["SetupDiGetClassDevs"]
 code = ["navigator.bluetooth", "navigator.usb", "navigator.serial", "navigator.hid"]
 dotnet = ["SerialPort", "BluetoothLEDevice"]
 permissions = ["BLUETOOTH_CONNECT", "permission.NFC", "NSBluetoothAlwaysUsageDescription"]
+symbols = ["/CoreBluetooth.framework/"]
 
 [[feature]]
 id = "email"
@@ -539,6 +565,7 @@ libraries = ["nodemailer", "lettre", "mailkit", "mimekit", "imapflow"]
 imports = ["MAPISendMail"]
 dotnet = ["SmtpClient"]
 strings = ["smtp.gmail.com", "smtp.office365.com", "MAIL FROM:"]
+symbols = ["/MessageUI.framework/"]
 
 [[feature]]
 id = "background_service"
@@ -570,7 +597,7 @@ build = "the open WireGuard tools with the Wintun driver"
 check = "Two computers reach each other through the tunnel, names of websites still work, and after disconnecting the normal connection is back."
 libraries = ["wintun", "boringtun", "defguard_wireguard_rs", "golang.zx2c4.com/wireguard", "github.com/tailscale/wireguard-go", "tap-windows6"]
 imports = ["WintunCreateAdapter", "WintunOpenAdapter", "RasDial"]
-symbols = ["golang.zx2c4.com/wireguard/device", "wireguard-go/device."]
+symbols = ["/NetworkExtension.framework/", "golang.zx2c4.com/wireguard/device", "wireguard-go/device."]
 files = ["wintun.dll", "openvpn.exe", "wireguard.exe"]
 strings = ["wintun.dll", "WireGuard tunnel"]
 
@@ -680,6 +707,7 @@ imports = ["XInputSetState"]
 maybe = ["XInputGetState", "XInputGetCapabilities"]
 code = ["navigator.getGamepads"]
 strings = ["gamepad", "XInputGetState"]
+symbols = ["/GameController.framework/"]
 
 [[feature]]
 id = "containers"

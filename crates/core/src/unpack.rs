@@ -155,12 +155,16 @@ pub fn open(report: &Report, path: &Path) -> (Option<Unpacked>, Vec<String>) {
     // The folder's name helps to find the main program in it.
     let stem = report.file.name.split('.').next().unwrap_or_default();
     let target = keep.path().join(safe(stem).unwrap_or_else(|| "app".into()));
-    if let Err(problem) = job.unpack(path, &report.file.name, kind, &target, 0) {
+    let done = match report.identity.format {
+        Format::Msi => job.msi(path, keep.path(), &target),
+        _ => job.unpack(path, &report.file.name, kind, &target, 0),
+    };
+    if let Err(problem) = done {
         let text = format!("Basira could not open what is packed inside: {problem}");
         return (None, vec![text]);
     }
     if job.files == 0 {
-        return (None, Vec::new());
+        return (None, job.notes);
     }
     if job.left_out > 0 {
         job.notes.push(format!(
@@ -418,7 +422,7 @@ impl Job {
 
     fn seven(&mut self, path: &Path, into: &Path) -> Result<(), String> {
         let config = Config::load().unwrap_or_default();
-        tools::unpack(path, into, MAX_BYTES - self.bytes, &config)?;
+        tools::unpack(path, into, MAX_BYTES - self.bytes, false, &config)?;
         // 7-Zip can make links, and nothing here may point elsewhere.
         for entry in walkdir::WalkDir::new(into).into_iter().flatten() {
             if entry.file_type().is_symlink() {
@@ -580,6 +584,67 @@ impl Job {
             }
             let _ = std::fs::remove_dir_all(entry.path());
         }
+    }
+}
+
+impl Job {
+    /// An MSI package holds tables and archives. The files in the archives get
+    /// the names and folders that the tables give them.
+    fn msi(&mut self, path: &Path, room: &Path, target: &Path) -> Result<(), String> {
+        let (raw, packed) = (room.join("raw"), room.join("packed"));
+        std::fs::create_dir_all(&packed).map_err(text)?;
+        let config = Config::load().unwrap_or_default();
+        tools::unpack(path, &raw, MAX_BYTES, true, &config)?;
+        let contents = crate::msi::read(&raw).unwrap_or_default();
+        let mut found = std::collections::HashMap::new();
+        let archives = std::fs::read_dir(&raw).map_err(text)?.flatten();
+        for (number, archive) in archives.enumerate() {
+            let start = edges(&archive.path()).unwrap_or_default();
+            let into = packed.join(number.to_string());
+            if !start.starts_with(b"MSCF") {
+                continue;
+            }
+            if self.seven(&archive.path(), &into).is_err() {
+                self.left_out += 1;
+            }
+            for file in std::fs::read_dir(into).into_iter().flatten().flatten() {
+                found.insert(file.file_name(), file.path());
+            }
+        }
+        // Counted again below, by their real names.
+        self.files = 0;
+        for (code, name) in &contents.files {
+            let Some(from) = found.get(std::ffi::OsStr::new(code)) else {
+                continue;
+            };
+            let Some(to) = safe(name).map(|n| target.join(n)) else {
+                self.left_out += 1;
+                continue;
+            };
+            let folder = to
+                .parent()
+                .is_some_and(|p| std::fs::create_dir_all(p).is_ok());
+            if folder && !to.exists() && std::fs::rename(from, &to).is_ok() {
+                self.files += 1;
+            } else {
+                self.left_out += 1;
+            }
+        }
+        if self.files == 0 && !contents.files.is_empty() {
+            self.notes.push(format!(
+                "This package lists {} files, but doesn't hold them. Windows keeps such a short copy after an installation, or the files come in archives next to it. The first ones are: {}.",
+                contents.files.len(),
+                contents.files.iter().take(8).map(|f| &*f.1).collect::<Vec<_>>().join(", ")
+            ));
+        }
+        self.card = Some(folder::Card {
+            name: contents.product,
+            about: contents.about,
+            place: "the package's own description".into(),
+        });
+        let _ = std::fs::remove_dir_all(raw);
+        let _ = std::fs::remove_dir_all(packed);
+        Ok(())
     }
 }
 

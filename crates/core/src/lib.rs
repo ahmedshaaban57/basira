@@ -5,6 +5,8 @@ pub mod config;
 pub mod folder;
 pub mod hashes;
 pub mod identify;
+pub mod installed;
+pub mod msi;
 pub mod project;
 pub mod report;
 pub mod scan;

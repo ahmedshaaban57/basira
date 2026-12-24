@@ -1,5 +1,6 @@
 //! The `basira` command.
 
+mod mcp;
 mod print;
 mod study;
 
@@ -71,11 +72,20 @@ enum Command {
         #[arg(long)]
         fast: bool,
     },
+    /// List the installed apps and their folders, to know what to study
+    Apps {
+        /// Only apps with these words in their name or maker
+        name: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Show which outside tools are installed
     Tools {
         #[arg(long)]
         json: bool,
     },
+    /// Let an AI app such as Claude call Basira by itself (MCP over standard input and output)
+    Mcp,
     /// Work with YARA rules
     Rules {
         #[command(subcommand)]
@@ -89,10 +99,12 @@ impl Command {
             Self::Scan { json, .. }
             | Self::Blueprint { json, .. }
             | Self::Compare { json, .. }
+            | Self::Apps { json, .. }
             | Self::Tools { json }
             | Self::Rules {
                 command: RulesCommand::Check { json, .. },
             } => *json,
+            Self::Mcp => false,
         }
     }
 }
@@ -202,6 +214,15 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             };
             study::compare(&a, &b, &request.prepare()?, study::To::new(json, out))?;
         }
+        Command::Apps { name, json } => {
+            let apps = basira_core::installed::apps(&name.join(" "));
+            if json {
+                print::json(&apps)?;
+            } else {
+                print::apps(&apps);
+            }
+        }
+        Command::Mcp => mcp::serve(config)?,
         Command::Tools { json } => {
             let request = Request {
                 config,

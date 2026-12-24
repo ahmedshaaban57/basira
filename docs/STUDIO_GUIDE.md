@@ -16,24 +16,25 @@ Add something to study in one of these ways:
 
 - **Drop** a file or a folder on the box at the top.
 - **Browse files** or **Browse folders**.
+- **Installed apps**: type a part of an app's name and press it. This is the easiest way for an app on this computer.
 - **Paste a link**, to a file or to a public GitHub project such as `https://github.com/owner/repo`. A project's link gets its source code. Basira first asks the site for the size. Nothing is downloaded until you press Download.
 - **Type a name**: looks in winget, npm, PyPI, crates.io, NuGet or GitHub. For a GitHub project you can pick its source code or a finished version. Again, you see the size first. GitHub can't tell the size of source code beforehand, so Basira shows how large the project is with its whole history, and asks for a second yes.
 
-To study an installed app, add its **folder**, not its shortcut. Many apps are in
+If an app isn't in that list, add its **folder**, not its shortcut. Many apps are in
 `C:\Program Files` or `C:\Users\<you>\AppData\Local\Programs`.
 
 ## What Basira can study
 
 | Kind | What to add | What you get |
 |---|---|---|
-| Installed Windows app | Its folder | The most: programs, libraries, features and texts |
+| Installed Windows app | Pick it under Installed apps, or add its folder | The most: programs, libraries, features and texts |
 | Source code, yours or open source | The project's folder, its ZIP, or its GitHub link | Languages, licence, libraries, where it starts, what each main file does, web addresses, database tables and options |
 | Browser extension | Its folder, `.crx` or `.xpi` | Its name, permissions, code and features |
 | Android app | `.apk`, `.apks`, `.xapk` or `.aab` | Permissions, screens, services and libraries |
-| Setup file | `.exe` made with NSIS, or `.msi` | The app inside, unpacked with 7-Zip. For other setup files, install the app and add its folder |
+| Setup file | `.exe` made with NSIS, or `.msi` | The app inside, unpacked with 7-Zip. For an `.msi`, files get the names and folders they have after the setup. For other setup files, install the app and add its folder |
 | Windows package | `.msix` or `.appx` | The app inside |
 | Linux app | `.deb`, `.rpm` or `.AppImage` | The app inside. The last two need 7-Zip |
-| Mac or iPhone app | `.dmg`, `.pkg` or `.ipa` | The app inside, with fewer details than for Windows. The first two need 7-Zip |
+| Mac or iPhone app | `.dmg`, `.pkg` or `.ipa` | The app inside: its name, language, bundled libraries and features, with fewer details than for Windows. The first two need 7-Zip |
 | Code package | `.whl`, `.crate`, `.gem`, `.tgz`, `.nupkg` or `.vsix` | Its code and libraries |
 | Archive | `.zip`, `.tar.gz`, `.7z`, `.rar` and others | Whatever is inside |
 

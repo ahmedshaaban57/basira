@@ -132,12 +132,23 @@ pub fn seven_zip(path: &Path, config: &Config) -> ToolReport {
 }
 
 /// Unpacks a package into a folder, unless its files need more than `most` bytes.
-pub fn unpack(path: &Path, into: &Path, most: u64, config: &Config) -> Result<(), String> {
+///
+/// `raw` keeps 7-Zip from going straight to the largest archive inside an MSI file.
+pub fn unpack(
+    path: &Path,
+    into: &Path,
+    most: u64,
+    raw: bool,
+    config: &Config,
+) -> Result<(), String> {
     const TOOL: &str = "7zip";
     let program = find_seven_zip(config).map_err(|_| {
         "this kind of package needs 7-Zip, which isn't on this computer.".to_owned()
     })?;
-    let ask = |order: &str| Run::new(program.clone(), config.timeout(true)).arg(order);
+    let ask = |order: &str| {
+        let run = Run::new(program.clone(), config.timeout(true)).arg(order);
+        if raw { run.arg("-tCompound") } else { run }
+    };
     let list = ask("l").arg("-slt").arg("-sccUTF-8").arg("-p").arg(path);
     let list = execute(TOOL, &list).map_err(|report| report.message)?;
     let size: u64 = list

@@ -24,6 +24,7 @@ lief = { workspace = true, optional = true }
 md-5.workspace = true
 memchr.workspace = true
 pelite.workspace = true
+plist.workspace = true
 rayon.workspace = true
 regex.workspace = true
 serde.workspace = true
@@ -39,4 +40,5 @@ yara-x.workspace = true
 zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+windows-registry.workspace = true
 windows-sys.workspace = true

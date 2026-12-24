@@ -49,6 +49,19 @@ pub fn json(value: &impl Serialize) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+pub fn apps(apps: &[basira_core::installed::App]) {
+    for app in apps {
+        let version = app.version.as_deref().unwrap_or_default();
+        println!(
+            "{BOLD}{}{OFF}  {DIM}{}{OFF}",
+            short(&app.name),
+            short(version)
+        );
+        println!("    {}", clean(&app.folder.to_string_lossy()));
+    }
+    println!("{} app(s)", apps.len());
+}
+
 pub fn first_look(report: &Report) {
     let file = &report.file;
     println!(

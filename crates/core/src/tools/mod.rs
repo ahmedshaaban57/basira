@@ -103,7 +103,8 @@ pub fn run_all(
             scanners::capa(path, config, deep)
         }));
     }
-    if !matches!(format, Format::Text | Format::Script) {
+    // REA can't read these either.
+    if !matches!(format, Format::Text | Format::Script | Format::Msi) {
         jobs.push(Box::new(|| rea::inspect_artifact(path, config)));
     }
     // 7-Zip can't look into Inno Setup.

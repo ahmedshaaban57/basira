@@ -74,6 +74,11 @@ async fn get_case(studio: State<'_, Studio>, id: String) -> Result<Details> {
     background(move || store.details(&id)).await
 }
 
+#[tauri::command]
+async fn installed_apps() -> Result<Vec<basira_core::installed::App>> {
+    background(|| Ok(basira_core::installed::apps(""))).await
+}
+
 #[derive(Serialize)]
 struct Added {
     cases: Vec<Case>,
@@ -417,6 +422,7 @@ pub fn run() {
             list_cases,
             get_case,
             add_paths,
+            installed_apps,
             rescan,
             remove_case,
             get_settings,
