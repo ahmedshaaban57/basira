@@ -34,6 +34,8 @@ pub enum Kind {
     Readme,
     /// Help and settings that people can read.
     Text,
+    /// The names in a Unity game's code.
+    Names,
     /// Source code in this language.
     Code(&'static str),
 }
@@ -441,6 +443,9 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
         && path.matches('/').count() <= 6
     {
         return Some(Kind::Data);
+    }
+    if name == "global-metadata.dat" {
+        return Some(Kind::Names);
     }
     if name.ends_with(".dex") {
         return Some(Kind::Program { dotnet: false });

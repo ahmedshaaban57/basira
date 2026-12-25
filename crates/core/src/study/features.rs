@@ -86,7 +86,8 @@ pub fn load(own: Option<&Path>) -> Result<Vec<Definition>, ConfigError> {
 
 /// Features that make an app what it is.
 pub fn is_special(id: &str) -> bool {
-    const SPECIAL: [&str; 16] = [
+    const SPECIAL: [&str; 17] = [
+        "web_browser",
         "vpn",
         "torrents",
         "packet_capture",

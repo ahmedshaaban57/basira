@@ -235,6 +235,7 @@ impl<'a> Finder<'a> {
                 app_texts(source, &mut found);
             }
             Kind::Text => app_texts(source, &mut found),
+            Kind::Names => found.texts.read_names(source.data),
             Kind::Program { .. } => {
                 self.text(source, &mut found);
                 self.program(source, &mut found);

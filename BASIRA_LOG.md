@@ -272,3 +272,24 @@ Nothing was downloaded. The coordinator passed on that these were part of Ahmed'
 **Checked on all 80 test apps.** Two answers had become wrong. Codex was also called a website window, because its screens are in a second archive (tonight's mistake). Radeon was described as a browser, because a rule for browser add-ons also matched Qt's language files (yesterday's mistake). Both are fixed and were asked again. The other 77 apps were not asked again after these two fixes. Claude judged the answers.
 
 **Tests:** 196 passed, 0 failed (engine 128, command 8 and 1, Studio's Rust 31, screens 17, Node 5, Python 6). New builds of the command, Studio, its setup file and `basira.mcpb`.
+
+## A test on apps that Basira had never seen (2026-12-25)
+
+Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no earlier test. Their names and true purposes were written down before any of them was studied. Private projects, drivers and developer kits were left out. The local AI (`qwen3.5:9b`) got the prompts with the names hidden, and Claude judged the answers.
+
+- In the first run some names still showed inside longer words, such as `newsapplist`. Eleven apps were asked again with these hidden, without studying them again.
+- Microsoft News is an empty Store placeholder, which Basira says itself, so 27 apps count.
+- **First score, before any fix: 21 right, 3 half right, 3 wrong.** Half right: Get Help (only network problems), WSL (Linux containers), ROB RUN (a multiplayer game, but not which kind). Wrong: Edge (an AI assistant), Autoruns (a malware scanner), Visual Studio Installer (a developer tool).
+- This is lower than the 18 of 20 from set 4 on 2026-12-23.
+
+**Fixed for all apps**
+- Danish, Norwegian and other texts passed as English when they had no special letters. Basira now checks each 4 KB piece of a file, and drops texts that were cut at a letter such as `ø`.
+- The licence agreement inside a program counted as the app's own words. Pieces with several legal phrases are now skipped.
+- Unity games keep the names in their code in `global-metadata.dat`. Basira now counts the words in them (`read_names`).
+- New feature "Web browser with tabs", for Chromium browsers and Firefox.
+
+**After the fixes:** 24 right, 1 half right (Get Help), 2 wrong (Autoruns, Visual Studio Installer). These 27 apps were used to find the fixes, so this is no longer a fair test. The 80 older apps were asked again and none got worse.
+
+**Claude Code** reaches Basira after Ahmed ran the command: `list_apps` found Zoom. It runs `target\release\basira.exe`, which Windows locks while a session is open. Before a build, move that file and `target\release\deps\basira.exe` to `target\in-use` and put a copy back. `cargo clean` would remove the program Claude Code uses.
+
+**Tests:** 199 passed, 0 failed (engine 131, command 8 and 1, Studio's Rust 31, screens 17, Node 5, Python 6). New builds of the command, Studio, its setup file and `basira.mcpb`.

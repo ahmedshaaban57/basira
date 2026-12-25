@@ -327,6 +327,14 @@ dotnet = ["HttpListener", "Kestrel"]
 capa = ["listen for", "start http server", "create tcp socket and listen"]
 
 [[feature]]
+id = "web_browser"
+name = "Web browser with tabs"
+about = "People open websites in it, with tabs, bookmarks and a history."
+build = "Tauri or Electron with one WebContentsView for each tab. Writing your own browser engine takes years"
+check = "Tabs open, close and come back after a restart, and a website can't reach files or other tabs."
+files = ["_pwa_launcher.exe", "default-browser-agent.exe"]
+
+[[feature]]
 id = "web_pages_inside"
 name = "Shows web pages inside"
 about = "Part of its window is really a web page."

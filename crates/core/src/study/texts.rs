@@ -264,6 +264,85 @@ const WATCHERS: [&str; 7] = [
 /// The parts of a file, in blocks of this size, that belong to such a package.
 const BLOCK: usize = 32 * 1024;
 
+/// Finer parts, for texts in other languages and for licence agreements.
+const PIECE: usize = 4 * 1024;
+
+fn finder(words: &[&str]) -> AhoCorasick {
+    AhoCorasick::builder()
+        .ascii_case_insensitive(true)
+        .build(words)
+        .expect("built-in words are valid")
+}
+
+/// Pieces that say nothing about the app: see `watched_blocks`, the same texts
+/// again in other languages, and the agreement that people have to accept.
+fn skipped_pieces(data: &[u8], place: &str) -> HashSet<usize> {
+    static FOREIGN: LazyLock<AhoCorasick> = LazyLock::new(|| {
+        finder(&[
+            " ikke ", " som ", " til ", " eller ", " av ", " af ", " och ", " att ", " inte ",
+            " het ", " een ", " niet ", " van ", " voor ", " und ", " nicht ", " eine ", " der ",
+            " wird ", " vous ", " pour ", " dans ", " les ", " une ", " della ", " sono ", " che ",
+            " para ", " una ", " los ", " que ", " por ", " nie ", " jest ", " pentru ", " sau ",
+            " este ", " nem ", " hogy ", " bir ", " ve ", " nebo ", " ali ", " tai ", " ei ",
+            " dan ", " untuk ", " yang ", " per ", " els ",
+        ])
+    });
+    static ENGLISH: LazyLock<AhoCorasick> = LazyLock::new(|| {
+        finder(&[
+            " the ", " to ", " of ", " and ", " is ", " with ", " your ", " you ", " this ",
+            " not ",
+        ])
+    });
+    static LEGAL: LazyLock<AhoCorasick> = LazyLock::new(|| {
+        finder(&[
+            "license terms",
+            "governs the interpretation",
+            "consumer protection law",
+            "export laws",
+            "this agreement",
+            "the software is licensed",
+            "reverse engineer",
+            "limitation on and exclusion",
+            "breach of contract",
+            "strict liability",
+            "entire agreement",
+            "applicable law",
+            "arbitration",
+            "conflict of laws",
+            "end user license",
+            "end-user license",
+            "consequential damages",
+        ])
+    });
+    let mut pieces: HashSet<usize> = watched_blocks(data, place)
+        .into_iter()
+        .flat_map(|b| b * (BLOCK / PIECE)..(b + 1) * (BLOCK / PIECE))
+        .collect();
+    let count = |finder: &AhoCorasick| {
+        let mut counts: HashMap<usize, u32> = HashMap::new();
+        for hit in finder.find_iter(data) {
+            *counts.entry(hit.start() / PIECE).or_default() += 1;
+        }
+        counts
+    };
+    let foreign = count(&FOREIGN);
+    if !foreign.is_empty() {
+        let english = count(&ENGLISH);
+        let more = |(piece, n): (usize, u32)| {
+            (n >= 3 && n > english.get(&piece).copied().unwrap_or(0)).then_some(piece)
+        };
+        pieces.extend(foreign.into_iter().filter_map(more));
+    }
+    let legal = count(&LEGAL).into_iter().filter(|c| c.1 >= 2);
+    pieces.extend(legal.map(|c| c.0));
+    pieces
+}
+
+/// Whether the text was cut because a letter such as `ø` follows.
+fn is_cut(data: &[u8], end: usize) -> bool {
+    matches!(data.get(end), Some(0xc3..=0xcb | 0xce..=0xdf))
+}
+
 fn watched_blocks(data: &[u8], place: &str) -> HashSet<usize> {
     static NAMES: LazyLock<AhoCorasick> = LazyLock::new(|| {
         AhoCorasick::builder()
@@ -326,7 +405,7 @@ pub struct Texts {
 
 /// Short texts such as "Export the selected rows". Menus, buttons and the help
 /// of a terminal program stand close together, while a library's are far apart.
-fn orders(data: &[u8], place: &str) -> Vec<(usize, Vec<Part>)> {
+fn orders(data: &[u8], place: &str, skipped: &HashSet<usize>) -> Vec<(usize, Vec<Part>)> {
     const NEAR: usize = 16 * 1024;
     static ORDER: LazyLock<Regex> = LazyLock::new(|| {
         // In some languages the next text follows without a space.
@@ -347,6 +426,8 @@ fn orders(data: &[u8], place: &str) -> Vec<(usize, Vec<Part>)> {
         .filter(|hit| {
             let before = hit.start().checked_sub(1).map(|i| data[i]);
             before.is_none_or(|b| b != b' ' && !b.is_ascii_uppercase())
+                && !skipped.contains(&(hit.start() / PIECE))
+                && !is_cut(data, hit.end())
         })
         .filter_map(|hit| Some((hit.start(), std::str::from_utf8(hit.as_bytes()).ok()?)))
         .filter(|(_, text)| {
@@ -432,18 +513,48 @@ impl Texts {
             is_help,
             is_main,
         };
-        if !is_help {
-            self.orders.extend(orders(data, place));
+        for data in [data, &narrow(data)] {
+            let skipped = skipped_pieces(data, place);
+            if !is_help {
+                self.orders.extend(orders(data, place, &skipped));
+            }
+            self.plain(data, &home, &skipped, seen);
         }
-        self.plain(data, &home, seen);
-        let narrow = narrow(data);
-        if !is_help {
-            self.orders.extend(orders(&narrow, place));
-        }
-        self.plain(&narrow, &home, seen);
     }
 
-    fn plain(&mut self, data: &[u8], home: &Home, seen: &mut HashSet<Vec<u8>>) {
+    /// Reads the names in a game's code, such as `FindRobberyCommand`. A game
+    /// shows little text, but its makers name what is in it.
+    pub fn read_names(&mut self, data: &[u8]) {
+        static NAME: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?-u)[A-Za-z][A-Za-z0-9_]{5,60}").expect("built-in pattern is valid")
+        });
+        let mut counts: HashMap<String, u32> = HashMap::new();
+        let mut seen = HashSet::new();
+        for hit in NAME.find_iter(data) {
+            let is_alone = hit.start().checked_sub(1).is_some_and(|i| data[i] == 0)
+                && data.get(hit.end()) == Some(&0);
+            if !is_alone || !seen.insert(hit.as_bytes()) {
+                continue;
+            }
+            let unique: HashSet<String> = split_name(&String::from_utf8_lossy(hit.as_bytes()))
+                .into_iter()
+                .collect();
+            for word in unique {
+                *counts.entry(word).or_default() += 1;
+            }
+        }
+        // One name says little. What the game is about is in many.
+        counts.retain(|_, count| *count >= 20);
+        counts.into_iter().for_each(|(word, n)| self.count(word, n));
+    }
+
+    fn plain(
+        &mut self,
+        data: &[u8],
+        home: &Home,
+        skipped: &HashSet<usize>,
+        seen: &mut HashSet<Vec<u8>>,
+    ) {
         let by = match (home.is_help, home.is_main) {
             (true, _) => 4,
             (_, true) => 2,
@@ -455,9 +566,8 @@ impl Texts {
             )
             .expect("built-in pattern is valid")
         });
-        let watched = watched_blocks(data, &home.place);
         for phrase in PHRASE.find_iter(data) {
-            if watched.contains(&(phrase.start() / BLOCK)) {
+            if skipped.contains(&(phrase.start() / PIECE)) || is_cut(data, phrase.end()) {
                 continue;
             }
             // The same text again says nothing new.
@@ -474,7 +584,7 @@ impl Texts {
             unique.into_iter().for_each(|word| self.count(word, by));
         }
         for hit in SENTENCE.find_iter(data) {
-            if watched.contains(&(hit.start() / BLOCK)) {
+            if skipped.contains(&(hit.start() / PIECE)) || is_cut(data, hit.end()) {
                 continue;
             }
             let edge = |b: Option<&u8>| b.is_none_or(|b| !b.is_ascii_alphanumeric());
@@ -638,6 +748,20 @@ impl Texts {
     }
 }
 
+/// The words in `FindRobberyCommand` or `voice_overlay`.
+fn split_name(name: &str) -> Vec<String> {
+    let mut spaced = String::new();
+    let mut small = false;
+    for c in name.chars() {
+        if c.is_ascii_uppercase() && small {
+            spaced.push(' ');
+        }
+        small = c.is_ascii_lowercase();
+        spaced.push(c);
+    }
+    words(&spaced)
+}
+
 fn is_build_mark(text: &str) -> bool {
     let has = |f: fn(&u8) -> bool| text.as_bytes().iter().any(f);
     let is_hex = text.len() >= 8 && text.bytes().all(|b| b.is_ascii_hexdigit());
@@ -695,18 +819,6 @@ pub fn telling_names(paths: &[String]) -> Vec<Part> {
         "test",
         "docs",
     ];
-    let split = |name: &str| -> Vec<String> {
-        let mut spaced = String::new();
-        let mut small = false;
-        for c in name.chars() {
-            if c.is_ascii_uppercase() && small {
-                spaced.push(' ');
-            }
-            small = c.is_ascii_lowercase();
-            spaced.push(c);
-        }
-        words(&spaced)
-    };
     // In how many places a word appears, and every name once.
     let mut counts: HashMap<String, u32> = HashMap::new();
     let mut names: HashMap<String, (&str, usize, Vec<String>)> = HashMap::new();
@@ -736,7 +848,7 @@ pub fn telling_names(paths: &[String]) -> Vec<Part> {
                 _ => name,
             };
             let digits = name.bytes().filter(u8::is_ascii_digit).count();
-            let list = split(name);
+            let list = split_name(name);
             let dull = list.iter().all(|w| DULL.contains(&w.as_str()));
             if !(3..=40).contains(&name.len()) || digits * 3 > name.len() || dull {
                 continue;
@@ -864,7 +976,10 @@ fn narrow(data: &[u8]) -> Vec<u8> {
         if out.len() - start < 8 {
             out.truncate(start);
         } else {
-            out.push(0);
+            // Zero ends a text. A letter such as `ø` only cuts it.
+            let is_letter =
+                i + 1 < data.len() && (data[i + 1] == 0 && data[i] >= 0xc0 || data[i + 1] == 1);
+            out.push(if is_letter { 0xc3 } else { 0 });
         }
     }
     out
@@ -1028,6 +1143,52 @@ mod tests {
     }
 
     #[test]
+    fn other_languages_and_agreements_are_left_out() {
+        let danish =
+            "Dato for seneste genstart og installation af den nye router til dette netkort.\0"
+                .repeat(60);
+        let legal =
+            "This agreement and the applicable law cover the router in your state.\0".repeat(60);
+        let own = "Choose the router and restart the adaptor for your network.\0";
+        let gap = "\0".repeat(PIECE);
+        let data = format!("{danish}{gap}{legal}{gap}{own}");
+        let mut texts = Texts::default();
+        texts.read(data.as_bytes(), "Help.exe", &mut HashSet::new());
+        let chosen: Vec<_> = texts.choose().into_iter().map(|t| t.name).collect();
+        assert_eq!(
+            chosen,
+            ["Choose the router and restart the adaptor for your network."]
+        );
+    }
+
+    #[test]
+    fn texts_cut_by_a_foreign_letter_are_left_out() {
+        for data in [
+            "Select the router for netv\u{e6}rk\0".as_bytes().to_vec(),
+            "Select the router for netv\u{e6}rk\0"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect(),
+        ] {
+            let mut texts = Texts::default();
+            texts.read(&data, "Help.exe", &mut HashSet::new());
+            assert!(texts.choose().is_empty());
+        }
+    }
+
+    #[test]
+    fn names_in_a_game_say_what_it_is_about() {
+        let mut data = vec![0];
+        for i in 0..30u8 {
+            let letter = char::from(b'A' + i % 26);
+            data.extend(format!("Find{letter}{i}RobberyCommand\0").bytes());
+        }
+        let mut texts = Texts::default();
+        texts.read_names(&data);
+        assert!(texts.topics().iter().any(|t| t.word == "robbery"));
+    }
+
+    #[test]
     fn texts_that_ask_for_consent_to_ads_are_left_out() {
         let notice = "Personalised advertising based on a legitimate interest is explained in this notice.\0".repeat(4);
         let game = "\0Pick a card from the tableau and move the pyramid cards to the pile.\0";
@@ -1054,9 +1215,9 @@ mod tests {
             data.extend(text.as_bytes());
             data.push(0);
         }
-        let (count, list) = orders(&data, "app.exe").remove(0);
+        let (count, list) = orders(&data, "app.exe", &HashSet::new()).remove(0);
         assert_eq!((count, list.len()), (6, 6));
-        assert!(orders(b"Open the last file again\0", "app.exe").is_empty());
+        assert!(orders(b"Open the last file again\0", "app.exe", &HashSet::new()).is_empty());
     }
 
     #[test]
