@@ -305,7 +305,7 @@ dotnet = ["ClientWebSocket"]
 
 [[feature]]
 id = "calls"
-name = "Calls between people"
+name = "Calls or direct connections between people"
 about = "It can carry voice, video or data straight between two computers."
 build = "WebRTC, through the browser, webrtc-rs or LiveKit"
 check = "Two computers on different networks hear each other, and hanging up frees the microphone."

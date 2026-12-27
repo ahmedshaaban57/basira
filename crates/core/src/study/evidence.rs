@@ -10,7 +10,7 @@ use aho_corasick::AhoCorasick;
 use regex::Regex;
 use regex::bytes::Regex as Bytes;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// Most parts of one kind to keep.
@@ -51,6 +51,8 @@ pub struct Found {
     pub about: Vec<Part>,
     /// Licences from the lists of other people's packages that apps ship.
     pub notices: HashMap<String, String>,
+    /// Paths of the app's own code that the compiler left in its programs.
+    pub code: BTreeSet<String>,
 }
 
 impl Found {
@@ -61,6 +63,7 @@ impl Found {
         }
         self.texts.merge(other.texts);
         self.paths.extend(other.paths);
+        self.code.extend(other.code);
         self.empty_window |= other.empty_window;
         self.notices.extend(other.notices);
         other
@@ -82,6 +85,7 @@ impl Found {
             // These are made at the end, from all sources together.
             programs: _,
             names: _,
+            modules: _,
             windows,
             menus,
         } = other.parts;
@@ -398,6 +402,7 @@ impl<'a> Finder<'a> {
             }
         }
         if !by_others(name) && !source.foreign {
+            found.code.extend(own_code(data));
             let kind = (false, source.main);
             found.texts.read_as(data, name, kind, &mut HashSet::new());
         }
@@ -614,15 +619,46 @@ fn introduction(source: &Source) -> Option<Part> {
     if source.name.to_ascii_lowercase().ends_with(".html") {
         return None;
     }
-    let text = String::from_utf8_lossy(&source.data[..source.data.len().min(20_000)]).into_owned();
-    let lines: Vec<&str> = text
-        .lines()
-        .map(|l| l.trim().trim_matches(['#', '=', '-', '*', '_', ' ']))
-        .filter(|l| !l.starts_with('<') && !l.starts_with('!'))
-        .filter(|l| l.split_whitespace().count() >= 5 && !l.contains("](") && !l.contains("://"))
-        .filter(|l| !l.to_ascii_lowercase().contains("copyright"))
-        .take(4)
-        .collect();
+    // Many a README is written partly as a web page.
+    static TAG: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?s)<!--.*?-->|<(/?[A-Za-z][A-Za-z0-9]*)[^<>]*>")
+            .expect("built-in pattern is valid")
+    });
+    static LINK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"!\[[^\]\n]*\]\([^)\n]*\)|\[([^\]\n]*)\]\([^)\n]*\)")
+            .expect("built-in pattern is valid")
+    });
+    const LINKED: char = '\u{1}';
+    let text = String::from_utf8_lossy(&source.data[..source.data.len().min(20_000)]);
+    let text = TAG.replace_all(&text, |tag: &regex::Captures| {
+        let is_link = tag.get(1).is_some_and(|t| t.as_str() == "a");
+        if is_link {
+            LINKED.to_string()
+        } else {
+            String::new()
+        }
+    });
+    // Adverts, menus and thanks have links, so those lines count only when
+    // there are no others.
+    let pick = |linked: bool| -> Vec<String> {
+        text.lines()
+            .filter(|l| (l.contains("](") || l.contains(LINKED)) == linked)
+            .map(|l| LINK.replace_all(l, "$1").replace(LINKED, ""))
+            .map(|l| {
+                l.trim()
+                    .trim_matches(['#', '=', '-', '*', '_', ' '])
+                    .to_owned()
+            })
+            .filter(|l| !l.starts_with('<') && !l.starts_with('!'))
+            .filter(|l| l.split_whitespace().count() >= 5 && !l.contains("://"))
+            .filter(|l| !l.to_ascii_lowercase().contains("copyright"))
+            .take(4)
+            .collect()
+    };
+    let mut lines = pick(false);
+    if lines.is_empty() {
+        lines = pick(true);
+    }
     (!lines.is_empty()).then(|| Part::seen(&lines.join(" "), source.name))
 }
 
@@ -837,6 +873,84 @@ fn npm_license(package: &Value) -> Option<String> {
 }
 
 /// Names that compilers leave inside a finished program.
+/// The parts that the makers divided their code into. Go keeps the names of its
+/// packages in a program, Rust and Flutter the paths of source files.
+fn own_code(data: &[u8]) -> BTreeSet<String> {
+    static GO: LazyLock<Bytes> =
+        LazyLock::new(|| pattern(r"(?-u)\nmod\t([^\t\n]{3,200})\t[^\t\n]{2,80}"));
+    static RUST: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(r"(?-u)(?:crates[/\\]([A-Za-z0-9_-]{2,40})[/\\])?src[/\\]([a-z0-9_/\\-]{2,80})\.rs")
+    });
+    static DART: LazyLock<Bytes> =
+        LazyLock::new(|| pattern(r"(?-u)package:([a-z0-9_]{2,40})/([a-z0-9_/]{2,80})\.dart"));
+    const MOST: usize = 5000;
+    // Folders that only sort the code.
+    let tidy = |path: &str| -> String {
+        let path = path.replace('\\', "/");
+        let parts = path.split('/').filter(|part| {
+            !matches!(
+                *part,
+                "internal"
+                    | "modules"
+                    | "src"
+                    | "pkg"
+                    | "cmd"
+                    | "mod"
+                    | "lib"
+                    | "main"
+                    | "generated"
+            )
+        });
+        parts.collect::<Vec<_>>().join("/")
+    };
+    let mut found = BTreeSet::new();
+    if let Some(module) = GO.captures(data).map(|hit| hit[1].to_vec()) {
+        let start = [&module[..], b"/"].concat();
+        for at in memchr::memmem::find_iter(data, &start) {
+            let rest = &data[at + start.len()..];
+            let end = rest
+                .iter()
+                .take(100)
+                .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-')));
+            // A function follows the package: `caddyhttp/fileserver.(*FileServer)`.
+            if let Some(end) = end.filter(|&e| e > 1 && rest[e] == b'.') {
+                found.insert(tidy(&lossy(&rest[..end])));
+            }
+            if found.len() >= MOST {
+                break;
+            }
+        }
+    }
+    for hit in RUST.captures_iter(data).take(100_000) {
+        // Libraries stand in longer paths, such as `library/std/src/thread/mod.rs`.
+        let start = hit.get(0).map_or(0, |m| m.start());
+        if start > 0 && matches!(data[start - 1], b'/' | b'\\') {
+            continue;
+        }
+        let part = hit.get(1).map(|m| lossy(m.as_bytes()) + "/");
+        found.insert(tidy(&(part.unwrap_or_default() + &lossy(&hit[2]))));
+        if found.len() >= MOST {
+            break;
+        }
+    }
+    let mut packages: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for hit in DART.captures_iter(data).take(100_000) {
+        let files = packages.entry(lossy(&hit[1])).or_default();
+        files.insert(tidy(&lossy(&hit[2])));
+    }
+    packages.retain(|name, _| name != "flutter");
+    // The app itself is the largest one. Its helpers start with the same word.
+    if let Some((name, _)) = packages.iter().max_by_key(|p| p.1.len()) {
+        let first = name.split('_').next().unwrap_or(name).to_owned();
+        let own = packages
+            .into_iter()
+            .filter(|p| p.0.split('_').next() == Some(&first));
+        found.extend(own.flat_map(|p| p.1).take(MOST));
+    }
+    found.remove("");
+    found
+}
+
 fn compiled_libraries(source: &Source, found: &mut Found) {
     static CRATE: LazyLock<Bytes> = LazyLock::new(|| {
         pattern(
@@ -1125,6 +1239,49 @@ pub fn same_library(found: &str, clue: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_introduction_is_read_from_a_page_with_tags_and_links() {
+        let read = |data: &str| {
+            let source = Source {
+                name: "README.md",
+                kind: super::super::sources::Kind::Readme,
+                data: data.as_bytes(),
+                inner: Vec::new(),
+                foreign: false,
+                main: false,
+            };
+            introduction(&source).map(|part| part.name)
+        };
+        let advert = "I made <a href=\"https://x.example\">Other</a> to save you money.\n";
+        let page = "<p align=\"center\"><img src=\"a.png\"></p>\n<!-- one two three four five six -->\n<p>Boxy is a small server for web pages.</p>\n[Sponsored by some big company here](https://x.example)\n";
+        assert_eq!(
+            read(&format!("{advert}{page}")).as_deref(),
+            Some("Boxy is a small server for web pages.")
+        );
+        // Better a line with a link than none.
+        assert_eq!(
+            read("Boxy serves [any web page](https://y.example) you have.").as_deref(),
+            Some("Boxy serves any web page you have.")
+        );
+        assert_eq!(read("# Boxy"), None);
+    }
+
+    #[test]
+    fn the_parts_of_an_apps_own_code_are_found() {
+        let go = b"\nmod\texample.com/web/v2\t(devel)\nexample.com/web/v2/modules/http/fileserver.(*FileServer).Serve\0example.com/other/thing.Run\0";
+        assert_eq!(Vec::from_iter(own_code(go)), ["http/fileserver"]);
+        let rust = br"searchcrates\printer\src\summary.rs/rustc/bdf7/library/std\src\thread\mod.rsC:\x\foo-1.0.0\src\lib.rs src\export\mod.rs";
+        assert_eq!(
+            Vec::from_iter(own_code(rust)),
+            ["export", "printer/summary"]
+        );
+        let dart = b"package:flutter/src/widgets/text.dart package:send_app/pages/nearby.dart package:send_app/pages/home.dart package:send_core/server.dart package:image/png.dart";
+        assert_eq!(
+            Vec::from_iter(own_code(dart)),
+            ["pages/home", "pages/nearby", "server"]
+        );
+    }
 
     #[test]
     fn names_match_with_versions_but_not_by_accident() {

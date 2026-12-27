@@ -293,3 +293,18 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **Claude Code** reaches Basira after Ahmed ran the command: `list_apps` found Zoom. It runs `target\release\basira.exe`, which Windows locks while a session is open. Before a build, move that file and `target\release\deps\basira.exe` to `target\in-use` and put a copy back. `cargo clean` would remove the program Claude Code uses.
 
 **Tests:** 199 passed, 0 failed (engine 131, command 8 and 1, Studio's Rust 31, screens 17, Node 5, Python 6). New builds of the command, Studio, its setup file and `basira.mcpb`.
+
+## A fair test on 20 downloaded apps (2026-12-27)
+
+**Asked for:** Ahmed approved downloading 20 small apps (164.2 MB) from their official GitHub pages, to test Basira on apps it had never seen. The list with each app's purpose was written before the download. All 20 files matched the SHA-256 that GitHub publishes. None was installed or run, only unpacked into `target/setF`, which is not in git and can be deleted.
+
+**First answer, before any fix (the real score):** with all names hidden, the local AI said what 15 of the 20 are. 2 were half right (Rust snippet tool espanso, backup tool restic) and 3 wrong (croc, Caddy, Rufus). LocalSend counts as right because file transfer was named, although it was called a messenger.
+
+**Why, and what was fixed**
+- A Go, Rust or Flutter program carries all its libraries inside, and their texts drowned the app's own. croc looked like the VPN library it contains. The blueprint now has `parts.modules`: what the makers call the parts of their own code, taken from Go's package names and from Rust's and Dart's source paths (`own_code` in `study/evidence.rs`).
+- `introduction` skipped every README line that starts with a web tag, so it missed Caddy's own description. Tags are now removed first. Lines with links count only when there are no others, which keeps adverts out.
+- The feature "Calls between people" is now "Calls or direct connections between people", because the same library also sends files.
+
+**After the fixes, with the committed version:** 17 right, 2 half right (espanso, and Caddy as a server that manages certificates and passes on web traffic), 1 wrong. These apps are no longer unseen, so this only shows that the fixes work. Rufus stays wrong: its program is packed, and Basira doesn't run or unpack such programs. It says so in the blueprint. The older apps were asked again after the first fix and none got worse. After the README fix only set 1 and four apps with a README were asked again, with the same result.
+
+**Tests:** 201 passed, 0 failed (engine 133, command 8 and 1, Studio's Rust side 31, screens 17, Node 5, Python 6). Studio, the setup file, the wheel and `dist/basira.mcpb` were built again.

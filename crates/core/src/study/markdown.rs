@@ -680,6 +680,14 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
             hidden.names(list, 45)
         );
     }
+    if !study.parts.modules.is_empty() {
+        let list = study.parts.modules.iter().map(|p| p.name.as_str());
+        line!(
+            out,
+            "- What its makers call the parts of its own code, the most telling first: {}",
+            hidden.names(list, 45)
+        );
+    }
     if !study.topics.is_empty() {
         let words = study.topics.iter().map(|t| t.word.as_str());
         line!(

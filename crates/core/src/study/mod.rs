@@ -124,6 +124,9 @@ pub struct Parts {
     /// Names of files and folders that say what the app is about.
     #[serde(default)]
     pub names: Vec<Part>,
+    /// The parts its makers divided the code into, such as `reverseproxy`.
+    #[serde(default)]
+    pub modules: Vec<Part>,
     /// What is on each built-in window, such as "Add to archive: OK (button)".
     #[serde(default)]
     pub windows: Vec<Part>,
@@ -360,6 +363,8 @@ fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
             && !is_dotnet.iter().any(|d| file.starts_with(d))
     });
     found.parts.names = texts::telling_names(&found.paths);
+    let code: Vec<String> = found.code.iter().cloned().collect();
+    found.parts.modules = texts::telling_names(&code);
     if let Subject::Folder(report) = subject {
         found.parts.programs = programs(report, &guests);
     }
