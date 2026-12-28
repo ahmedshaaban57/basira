@@ -483,6 +483,7 @@ pub fn blueprint(study: &Study, purpose: &str) -> String {
     for (title, list) in [
         ("Web addresses that it answers", &p.routes),
         ("Database tables", &p.tables),
+        ("Commands it knows", &p.commands),
         ("Options for the command line", &p.options),
         ("Settings from the environment", &p.variables),
     ] {
@@ -814,10 +815,15 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
     }
 
     let p = &study.parts;
+    let bare = |list: &[Part]| -> Vec<Part> {
+        let without = |p: &&Part| !p.name.contains(": ");
+        list.iter().filter(without).cloned().collect()
+    };
     let lists = [
         ("Web addresses that it answers", &p.routes, 50),
         ("Tables in its database", &p.tables, 40),
-        ("Options for its command line", &p.options, 40),
+        ("Commands it knows", &bare(&p.commands), 60),
+        ("Options for its command line", &bare(&p.options), 40),
         ("Settings it reads from the environment", &p.variables, 25),
         ("Screens and pages", &p.screens, 25),
         ("Parts that run without a window", &p.services, 10),
@@ -843,6 +849,21 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
                 line!(out, "- {title}: {names}");
             }
         }
+    }
+    let explained = |list: &[Part], most: usize| -> Vec<String> {
+        let parts = list.iter().filter_map(|p| p.name.split_once(": "));
+        parts
+            .take(most)
+            .map(|(name, text)| format!("- {}: {}", hidden.code(name), hidden.code(text)))
+            .collect()
+    };
+    let lines = [explained(&p.commands, 40), explained(&p.options, 60)].concat();
+    if !lines.is_empty() {
+        line!(
+            out,
+            "\n## Its commands and options, with what they do\n\nFirst make the main job work from start to end without any of them. Then add the useful ones, one at a time, and explain them in your own words. Leave out every one that would do nothing.\n\n{}",
+            lines.join("\n")
+        );
     }
 
     for (title, wanted) in [
@@ -897,7 +918,7 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
         "Tell me in one sentence what you think the studied app is for, and how sure you are. Name the two or three features that make it what it is.",
         "Ask me which features I want, who will use my app, and what should be different in it.",
         "Propose a plan: the parts, where data is kept, the libraries with their licences, and the smallest first version that is already useful. Wait for my yes.",
-        "Build in small steps. After each one, give me the files, the commands, and the check that shows it works. Go on only when the check passes.",
+        "Build in small steps, never the whole app in one answer: first only the main job, then one feature at a time. What worked before must go on working. Before you give me code, go through it as if you ran it: every name is defined, every part that is called exists, and every option does something. After each step, give me the files, the commands, and the check that shows it works. Go on only when the check passes.",
         "Write automatic tests for the main job of the app and for the cases above.",
     ]
     .iter()

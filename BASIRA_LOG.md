@@ -308,3 +308,22 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **After the fixes, with the committed version:** 17 right, 2 half right (espanso, and Caddy as a server that manages certificates and passes on web traffic), 1 wrong. These apps are no longer unseen, so this only shows that the fixes work. Rufus stays wrong: its program is packed, and Basira doesn't run or unpack such programs. It says so in the blueprint. The older apps were asked again after the first fix and none got worse. After the README fix only set 1 and four apps with a README were asked again, with the same result.
 
 **Tests:** 201 passed, 0 failed (engine 133, command 8 and 1, Studio's Rust side 31, screens 17, Node 5, Python 6). Studio, the setup file, the wheel and `dist/basira.mcpb` were built again.
+
+## Do the prompts help another AI build? (2026-12-28)
+
+**Asked for:** Ahmed wrote "continue". The open goals were a lower own score (it is 3, was 13) and an app built from a prompt (Rozma, built by a strong AI). So the next step was to test the prompts on another AI. Results and limits are in `docs/BUILD-TEST-2026-12-28.md`.
+
+**Result:** in small steps the local AI added 14 working features with Basira's prompt and 5 without, over five tools with 56 listed features. When it had to write the whole app in one answer, the prompt made it worse: 0 of 4 main jobs worked against 2 of 5.
+
+**Changed**
+- `parts.commands`, and options with their meaning, from help texts and from PowerShell and fish completion scripts (`completion`, `help_text`, `tidy_options` in `evidence.rs`). A folder of completion scripts no longer counts as source code.
+- The prompt lists commands and options with what they do, and asks for the main job first, then one feature at a time.
+- Go's own folders and package addresses no longer show up as the app's file names.
+
+**Mistakes in my own test, corrected:** the first check accepted a colour viewer that lost the indentation of the code, and three doubtful answers were wrong when tried by hand. The programs were meant to be scored without knowing which side made them, but the build log gave it away.
+
+**Not done:** the fifth whole-app case (an Ollama error), more than one run per case, and a test of the prompt's last wording. The programs the AI wrote are in `target/build` (not in git) and ran only in a scratch folder there.
+
+**The 20 apps with hidden names:** asked again after the first prompt changes, no app got worse.
+
+**Tests:** 202 passed, 0 failed (engine 134, command 8 and 1, Studio's Rust side 31, screens 17, Node 5, Python 6). Studio, the setup file, the wheel and `dist/basira.mcpb` were built again. Own score: 3.

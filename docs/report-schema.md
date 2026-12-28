@@ -262,7 +262,7 @@ Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `
 | `stack` | What the app is built on, each with `name` and `why` |
 | `libraries` | Each with `name`, `version`, `license`, `kind` and `place`. Kind "Part of Windows" marks Windows's own DLLs |
 | `project` | As in a folder report, for source code |
-| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints`, `formats`, `programs`, `routes` (web addresses it answers), `tables` (in its database), `variables` (settings from the environment), `options` (for its command line), `names` (telling file and folder names), `modules` (what its makers call the parts of its own code, for Go, Rust and Flutter programs), `windows` and `menus` (what is on them). Each entry has `name`, `place` and `certainty` |
+| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints`, `formats`, `programs`, `routes` (web addresses it answers), `tables` (in its database), `variables` (settings from the environment), `options` (for its command line, with their meaning when it is known), `commands` (what can be typed after its name), `names` (telling file and folder names), `modules` (what its makers call the parts of its own code, for Go, Rust and Flutter programs), `windows` and `menus` (what is on them). Each entry has `name`, `place` and `certainty` |
 | `features` | Each with `id`, `name`, `about`, `build` (open tools to make your own), `check` (how to see that yours works), `certainty` and `evidence` (`kind`, `what`, `place`, `strong`) |
 | `unknowns` | Sentences about what Basira could not see, such as packed parts or missing tools |
 

@@ -34,6 +34,8 @@ pub enum Kind {
     Readme,
     /// Help and settings that people can read.
     Text,
+    /// A script that finishes commands in a terminal.
+    Completion,
     /// The names in a Unity game's code.
     Names,
     /// Source code in this language.
@@ -420,6 +422,10 @@ pub fn is_electron(report: &FolderReport) -> bool {
 fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind> {
     let path = relative.to_ascii_lowercase();
     let name = path.rsplit('/').next().unwrap_or(&path);
+    if project::is_completion(&path) {
+        let readable = name.ends_with(".ps1") || name.ends_with(".fish");
+        return readable.then_some(Kind::Completion);
+    }
     if report.project.is_some() {
         // How a project is run says little about what it does.
         let about_work = [

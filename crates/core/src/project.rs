@@ -69,6 +69,9 @@ pub struct Outline {
 
 /// The programming language of a file, from its ending.
 pub fn language(path: &str) -> Option<&'static str> {
+    if is_completion(path) {
+        return None;
+    }
     let name = path.rsplit('/').next().unwrap_or(path);
     Some(match &*crate::identify::extension(name) {
         "rs" => "Rust",
@@ -110,6 +113,21 @@ pub fn language(path: &str) -> Option<&'static str> {
         "au3" => "AutoIt",
         _ => return None,
     })
+}
+
+/// Scripts that finish commands in a terminal. They come with a finished
+/// program and are not its source code.
+pub fn is_completion(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    let mut parts = path.rsplit('/').skip(1);
+    parts.any(|p| {
+        matches!(
+            p,
+            "complete" | "completion" | "completions" | "autocomplete"
+        )
+    }) && [".ps1", ".fish", ".bash", ".zsh", ".sh", ".nu", ".elv"]
+        .iter()
+        .any(|end| path.ends_with(end))
 }
 
 /// Which clues of the feature list fit a language.

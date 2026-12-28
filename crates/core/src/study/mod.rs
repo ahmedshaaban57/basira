@@ -142,9 +142,12 @@ pub struct Parts {
     /// Settings that it reads from the environment.
     #[serde(default)]
     pub variables: Vec<Part>,
-    /// Options for the command line.
+    /// Options for the command line, such as "--runs: How often to run it".
     #[serde(default)]
     pub options: Vec<Part>,
+    /// What can be typed after the program's name, such as "backup".
+    #[serde(default)]
+    pub commands: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -365,6 +368,8 @@ fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
     found.parts.names = texts::telling_names(&found.paths);
     let code: Vec<String> = found.code.iter().cloned().collect();
     found.parts.modules = texts::telling_names(&code);
+    evidence::tidy_options(&mut found.parts.options);
+    evidence::tidy_options(&mut found.parts.commands);
     if let Subject::Folder(report) = subject {
         found.parts.programs = programs(report, &guests);
     }

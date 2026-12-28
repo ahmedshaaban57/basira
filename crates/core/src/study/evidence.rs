@@ -82,6 +82,7 @@ impl Found {
             tables,
             variables,
             options,
+            commands,
             // These are made at the end, from all sources together.
             programs: _,
             names: _,
@@ -104,6 +105,7 @@ impl Found {
             (&mut mine.tables, tables),
             (&mut mine.variables, variables),
             (&mut mine.options, options),
+            (&mut mine.commands, commands),
         ] {
             from.into_iter().for_each(|part| add(to, part));
         }
@@ -239,6 +241,7 @@ impl<'a> Finder<'a> {
                 app_texts(source, &mut found);
             }
             Kind::Text => app_texts(source, &mut found),
+            Kind::Completion => completion(source, &mut found.parts),
             Kind::Names => found.texts.read_names(source.data),
             Kind::Program { .. } => {
                 self.text(source, &mut found);
@@ -403,6 +406,9 @@ impl<'a> Finder<'a> {
         }
         if !by_others(name) && !source.foreign {
             found.code.extend(own_code(data));
+            if source.main {
+                help_text(source, &mut found.parts);
+            }
             let kind = (false, source.main);
             found.texts.read_as(data, name, kind, &mut HashSet::new());
         }
@@ -873,6 +879,113 @@ fn npm_license(package: &Value) -> Option<String> {
 }
 
 /// Names that compilers leave inside a finished program.
+/// The start of a help text, up to the end of its first sentence.
+fn meaning(text: &str) -> String {
+    let text = text.trim().replace("''", "'");
+    let end = [". ", "  ", "\n", "\r"].iter().filter_map(|e| text.find(e));
+    let first = text[..end.min().unwrap_or(text.len())].trim_end_matches(['.', ';', ',']);
+    if first.chars().count() <= 110 {
+        return first.to_owned();
+    }
+    let cut: String = first.chars().take(110).collect();
+    let at = cut.rfind(' ').unwrap_or(cut.len());
+    format!("{}...", &cut[..at])
+}
+
+fn with_meaning(name: &str, text: &str, place: &str) -> Part {
+    let meaning = meaning(text);
+    if meaning.is_empty() || meaning == name {
+        return Part::seen(name, place);
+    }
+    Part::seen(&format!("{name}: {meaning}"), place)
+}
+
+/// Commands and options with their help, from scripts for PowerShell and fish.
+fn completion(source: &Source, parts: &mut Parts) {
+    static POWERSHELL: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?-u)CompletionResult\]::new\('((?:[^']|'')+)',[^\[\n]*\[CompletionResultType\]::(ParameterName|ParameterValue), *'((?:[^']|'')*)'",
+        )
+    });
+    static FISH: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r#"(?m-u)^\s*complete\s[^\n]*?(?:-l|--long-option)[ =]([a-z][a-z0-9-]*)[^\n]*?\s(?:-d|--description)[ =]["']([^"'\n]*)["']"#,
+        )
+    });
+    for hit in POWERSHELL.captures_iter(source.data) {
+        let name = lossy(&hit[1]);
+        let part = with_meaning(&name, &lossy(&hit[3]), source.name);
+        if &hit[2] == b"ParameterValue" {
+            add(&mut parts.commands, part);
+        } else if name.starts_with("--") {
+            add(&mut parts.options, part);
+        }
+    }
+    for hit in FISH.captures_iter(source.data) {
+        let name = format!("--{}", lossy(&hit[1]));
+        add(
+            &mut parts.options,
+            with_meaning(&name, &lossy(&hit[2]), source.name),
+        );
+    }
+}
+
+/// Options from the help that a program prints, and the commands of a Go
+/// program, which has a function to set up each one.
+fn help_text(source: &Source, parts: &mut Parts) {
+    static OPTION: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?m-u)^[ \t]{1,10}(?:-[A-Za-z0-9?](?:, ?| +|/))?(--[a-z][a-z0-9-]{1,40})(?:[ =\[<][!-~]{1,30}){0,3}?(?:[ \t]{2,}|\t|: |\r?\n[ \t]{8,})([A-Za-z][\t -~]{7,300})",
+        )
+    });
+    static COMMAND: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?-u)\bmain\.(?:[nN]ew([A-Z][A-Za-z0-9]{1,40}?)(?:Command|Cmd)|([a-z][A-Za-z0-9]{1,40}?)Cmd)[\x00.]",
+        )
+    });
+    for hit in OPTION.captures_iter(source.data) {
+        let part = with_meaning(&lossy(&hit[1]), &lossy(&hit[2]), source.name);
+        add(&mut parts.options, part);
+    }
+    if memchr::memmem::find(source.data, b"\xff Go buildinf:").is_none() {
+        return;
+    }
+    for hit in COMMAND.captures_iter(source.data) {
+        let name = hit.get(1).or(hit.get(2)).map(|m| lossy(m.as_bytes()));
+        let mut words = String::new();
+        let mut before = 'A';
+        for c in name.unwrap_or_default().chars() {
+            if c.is_ascii_uppercase() && !before.is_ascii_uppercase() {
+                words.push(' ');
+            }
+            words.push(c.to_ascii_lowercase());
+            before = c;
+        }
+        add(&mut parts.commands, Part::seen(&words, source.name));
+    }
+}
+
+/// Keeps each option once, with its meaning when one place gives it.
+pub fn tidy_options(list: &mut Vec<Part>) {
+    let key = |part: &Part| part.name.split(": ").next().unwrap_or("").to_owned();
+    let explained: HashSet<String> = list
+        .iter()
+        .filter(|p| p.name.contains(": "))
+        .map(key)
+        .collect();
+    let all: HashSet<String> = list.iter().map(key).collect();
+    let mut seen = HashSet::new();
+    list.retain(|p| {
+        let name = key(p);
+        // `--no-color` says nothing new after `--color`, and every tool has a help.
+        let opposite = name.strip_prefix("--no-").map(|n| format!("--{n}"));
+        !opposite.is_some_and(|o| all.contains(&o))
+            && !matches!(&*name, "--help" | "--version" | "help")
+            && (p.name.contains(": ") || !explained.contains(&name))
+            && seen.insert(name)
+    });
+}
+
 /// The parts that the makers divided their code into. Go keeps the names of its
 /// packages in a program, Rust and Flutter the paths of source files.
 fn own_code(data: &[u8]) -> BTreeSet<String> {
@@ -1172,9 +1285,20 @@ fn program_text(kind: StringKind, text: &str, place: &str, parts: &mut Parts) {
         // Libraries are listed elsewhere, and paths from the computer that
         // built the program are of no use.
         StringKind::FilePath
-            if ![".pdb", ".dll", ".c", ".cpp", ".h", ".rs"]
+            if ![".pdb", ".dll", ".c", ".cpp", ".h", ".rs", ".go", ".s"]
                 .iter()
-                .any(|end| lower.ends_with(end)) =>
+                .any(|end| lower.ends_with(end))
+                && ![
+                    "/usr/local/go",
+                    "github.com/",
+                    "golang.org/",
+                    "google.golang.org/",
+                ]
+                .iter()
+                .any(|start| lower.starts_with(start))
+                && !(text.contains('/') && text.ends_with(".Sys"))
+                && !lower.starts_with(r"\\?\")
+                && !(lower.starts_with(r"\\.\") && !lower.contains("pipe")) =>
         {
             add(&mut parts.files, Part::guessed(text, place));
         }
@@ -1239,6 +1363,38 @@ pub fn same_library(found: &str, clue: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_and_options_are_read_with_their_meaning() {
+        let mut parts = Parts::default();
+        let source = |name, data| Source {
+            name,
+            kind: super::super::sources::Kind::Completion,
+            data,
+            inner: Vec::new(),
+            foreign: false,
+            main: true,
+        };
+        let names = |list: &[Part]| list.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        completion(&source("complete/_x.ps1", b"[CompletionResult]::new('--runs', '--runs', [CompletionResultType]::ParameterName, 'Run it NUM times. More is better.')\n[CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Show all')"), &mut parts);
+        completion(&source("complete/x.fish", b"complete -c x -s r -l runs -d 'Other words'\ncomplete -c x -l quiet -d 'Say nothing' -f\ncomplete -c x -l no-quiet -d 'Say nothing'\n"), &mut parts);
+        help_text(&source("x.exe", b"\n  -s, --slurp   read everything at once;\n      --old\n\xff Go buildinf:\0main.newKeyAddCommand\0main.deviceIDCmd\0"), &mut parts);
+        tidy_options(&mut parts.options);
+        assert_eq!(
+            names(&parts.options),
+            [
+                "--runs: Run it NUM times",
+                "--quiet: Say nothing",
+                "--slurp: read everything at once"
+            ]
+        );
+        assert_eq!(
+            names(&parts.commands),
+            ["list: Show all", "key add", "device id"]
+        );
+        assert_eq!(crate::project::language("app/complete/x.bash"), None);
+        assert_eq!(crate::project::language("app/x.bash"), Some("Shell"));
+    }
 
     #[test]
     fn an_introduction_is_read_from_a_page_with_tags_and_links() {
