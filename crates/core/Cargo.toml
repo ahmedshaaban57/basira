@@ -10,17 +10,11 @@ publish.workspace = true
 [lib]
 name = "basira_core"
 
-[features]
-default = []
-# Extra parser. Off by default because building it fetches a prebuilt LIEF library.
-lief = ["dep:lief"]
-
 [dependencies]
 aho-corasick.workspace = true
 flate2.workspace = true
 goblin.workspace = true
 infer.workspace = true
-lief = { workspace = true, optional = true }
 md-5.workspace = true
 memchr.workspace = true
 pelite.workspace = true

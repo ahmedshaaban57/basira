@@ -83,6 +83,7 @@ impl Found {
             variables,
             options,
             commands,
+            functions,
             // These are made at the end, from all sources together.
             programs: _,
             names: _,
@@ -106,6 +107,7 @@ impl Found {
             (&mut mine.variables, variables),
             (&mut mine.options, options),
             (&mut mine.commands, commands),
+            (&mut mine.functions, functions),
         ] {
             from.into_iter().for_each(|part| add(to, part));
         }
@@ -408,6 +410,7 @@ impl<'a> Finder<'a> {
             found.code.extend(own_code(data));
             if source.main {
                 help_text(source, &mut found.parts);
+                small_language(source, &mut found.parts);
             }
             let kind = (false, source.main);
             found.texts.read_as(data, name, kind, &mut HashSet::new());
@@ -878,7 +881,6 @@ fn npm_license(package: &Value) -> Option<String> {
     })
 }
 
-/// Names that compilers leave inside a finished program.
 /// The start of a help text, up to the end of its first sentence.
 fn meaning(text: &str) -> String {
     let text = text.trim().replace("''", "'");
@@ -962,6 +964,29 @@ fn help_text(source: &Source, parts: &mut Parts) {
             before = c;
         }
         add(&mut parts.commands, Part::seen(&words, source.name));
+    }
+}
+
+/// Functions of a small language that the program understands, such as
+/// `def map(f): [.[] | f];`. The program defines them in that language itself.
+fn small_language(source: &Source, parts: &mut Parts) {
+    static WHOLE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(r"(?m-u)^def [a-z]\w*(?:\([^()\n]{1,80}\))?:[^\n]{1,300};[ \t\r]*$")
+    });
+    static NAME: LazyLock<Bytes> =
+        LazyLock::new(|| pattern(r"(?m-u)^def ([a-z]\w{0,40})(\([^()\n]{1,80}\))?:"));
+    // A line that ends with `;` is not Python. A few could be a coincidence.
+    if WHOLE.find_iter(source.data).take(8).count() < 8 {
+        return;
+    }
+    let mut seen = HashSet::new();
+    for hit in NAME.captures_iter(source.data) {
+        let name = lossy(&hit[1]);
+        if seen.insert(name.clone()) {
+            let inputs = hit.get(2).map_or(String::new(), |m| lossy(m.as_bytes()));
+            let part = Part::seen(&format!("{name}{inputs}"), source.name);
+            add(&mut parts.functions, part);
+        }
     }
 }
 
@@ -1379,6 +1404,17 @@ mod tests {
         completion(&source("complete/_x.ps1", b"[CompletionResult]::new('--runs', '--runs', [CompletionResultType]::ParameterName, 'Run it NUM times. More is better.')\n[CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Show all')"), &mut parts);
         completion(&source("complete/x.fish", b"complete -c x -s r -l runs -d 'Other words'\ncomplete -c x -l quiet -d 'Say nothing' -f\ncomplete -c x -l no-quiet -d 'Say nothing'\n"), &mut parts);
         help_text(&source("x.exe", b"\n  -s, --slurp   read everything at once;\n      --old\n\xff Go buildinf:\0main.newKeyAddCommand\0main.deviceIDCmd\0"), &mut parts);
+        let own: String = ('a'..='h')
+            .map(|c| format!("def {c}(f): [.[] | f];\n"))
+            .collect();
+        let twice = format!("{own}def a:\n  1;\n");
+        small_language(&source("x.exe", twice.as_bytes()), &mut parts);
+        assert_eq!(parts.functions.len(), 8);
+        assert_eq!(parts.functions[0].name, "a(f)");
+        let python = own.replace(';', "");
+        let mut none = Parts::default();
+        small_language(&source("x.exe", python.as_bytes()), &mut none);
+        assert!(none.functions.is_empty());
         tidy_options(&mut parts.options);
         assert_eq!(
             names(&parts.options),

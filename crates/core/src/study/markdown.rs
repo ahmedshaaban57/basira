@@ -484,6 +484,7 @@ pub fn blueprint(study: &Study, purpose: &str) -> String {
         ("Web addresses that it answers", &p.routes),
         ("Database tables", &p.tables),
         ("Commands it knows", &p.commands),
+        ("Functions of its own small language", &p.functions),
         ("Options for the command line", &p.options),
         ("Settings from the environment", &p.variables),
     ] {
@@ -850,6 +851,13 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
             }
         }
     }
+    if !p.functions.is_empty() {
+        let names = hidden.names(p.functions.iter().map(|p| p.name.as_str()), 80);
+        line!(
+            out,
+            "\n## The small language it understands\n\nA person writes what they want in a small language of the app's own. Reading and running that language is the main job, so make it work well before any option: one part reads the text into steps, another runs them, and steps can be joined. The app defines these functions in it: {names}. More can be built in without a trace here."
+        );
+    }
     let explained = |list: &[Part], most: usize| -> Vec<String> {
         let parts = list.iter().filter_map(|p| p.name.split_once(": "));
         parts
@@ -861,7 +869,7 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
     if !lines.is_empty() {
         line!(
             out,
-            "\n## Its commands and options, with what they do\n\nFirst make the main job work from start to end without any of them. Then add the useful ones, one at a time, and explain them in your own words. Leave out every one that would do nothing.\n\n{}",
+            "\n## Its commands and options, with what they do\n\nFirst make the main job work from start to end without any of them. When a person types a filter, a pattern or a query, reading it properly is part of the main job. Then add the useful ones, one at a time, and explain them in your own words. Leave out every one that would do nothing.\n\n{}",
             lines.join("\n")
         );
     }

@@ -148,6 +148,9 @@ pub struct Parts {
     /// What can be typed after the program's name, such as "backup".
     #[serde(default)]
     pub commands: Vec<Part>,
+    /// Functions of a small language that it understands, such as "map(f)".
+    #[serde(default)]
+    pub functions: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
