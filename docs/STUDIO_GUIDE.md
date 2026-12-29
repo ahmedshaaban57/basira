@@ -12,6 +12,10 @@ Open the app from the Basira folder:
 .\target\release\basira-studio.exe
 ```
 
+The first screen has three examples to try: Notepad, a small Python project, and two
+versions of that project to compare. They need no internet. **Study something new**
+brings you back to it.
+
 Add something to study in one of these ways:
 
 - **Drop** a file or a folder on the box at the top.
@@ -31,7 +35,7 @@ If an app isn't in that list, add its **folder**, not its shortcut. Many apps ar
 | Source code, yours or open source | The project's folder, its ZIP, or its GitHub link | Languages, licence, libraries, where it starts, what each main file does, web addresses, database tables and options |
 | Browser extension | Its folder, `.crx` or `.xpi` | Its name, permissions, code and features |
 | Android app | `.apk`, `.apks`, `.xapk` or `.aab` | Permissions, screens, services and libraries |
-| Setup file | `.exe` made with NSIS, or `.msi` | The app inside, unpacked with 7-Zip. For an `.msi`, files get the names and folders they have after the setup. For other setup files, install the app and add its folder |
+| Setup file | `.exe` made with Inno Setup or NSIS, or `.msi` | The app inside. NSIS and `.msi` need 7-Zip. For an `.msi`, files get the names and folders they have after the setup. For other setup files, install the app and add its folder |
 | Windows package | `.msix` or `.appx` | The app inside |
 | Linux app | `.deb`, `.rpm` or `.AppImage` | The app inside. The last two need 7-Zip |
 | Mac or iPhone app | `.dmg`, `.pkg` or `.ipa` | The app inside: its name, language, bundled libraries and features, with fewer details than for Windows. The first two need 7-Zip |
@@ -114,6 +118,7 @@ compare** adds REA's own view.
 | `report.json` | The same in full, for programs |
 | `blueprint.md` | The App Blueprint: how the app is built, its libraries and licences, its parts and features, what is still unknown, and a prompt for an AI |
 | `blueprint.json` | The same for programs |
+| `build-steps.md` | The prompt as small messages, one for each step |
 
 Saving the same case in the same place again replaces these files.
 
@@ -123,6 +128,14 @@ finds. The app's own name is left out. It asks for a plan for your own
 new app with open libraries, and tells the AI not to copy the studied app and not
 to invent what is unknown. Licences marked "usually" are only the normal licence
 of that library, so check them before you use it.
+
+**Build it step by step** holds the same prompt as small messages. Copy the first one
+into your AI, try what you get, and copy the next one only when it works. In
+[our test](BUILD-TEST-2026-12-28.md) a small AI that worked in small steps built about
+three times as many working features with Basira's prompt as with one sentence.
+
+Passwords, keys and tokens that Basira recognises are replaced in these texts. It can't
+know every kind, so look through a text before you send it to an AI on the internet.
 
 **Ask your own AI** is off until you switch it on in Settings. It sends the text in the
 box, which you can change, and never a file. Without an address for a helper of your own, the

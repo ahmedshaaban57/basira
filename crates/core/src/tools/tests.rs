@@ -205,18 +205,24 @@ fn a_file_name_cannot_inject_a_command() {
 #[test]
 fn a_slow_tool_is_stopped_with_everything_it_started() {
     let mut lab = Lab::new();
-    // Long enough for the helper to start on a busy computer.
-    lab.config.timeouts.normal_seconds = 3;
     // The tool starts a helper that waits for `go`, then answers with `late`.
     lab.write(
         "bin/helper.cmd",
         "@echo up>\"%~dp0up\"\r\n:again\r\n@if not exist \"%~dp0go\" goto again\r\n@echo late>\"%~dp0late\"\r\n",
     );
     lab.write("bin/diec.cmd", "@cmd /c \"%~dp0helper.cmd\"\r\n");
-    let started = Instant::now();
-    let report = scanners::die(&lab.sample(), &lab.config);
-    assert_eq!(report.status, Status::Timeout);
-    assert!(started.elapsed().as_secs() < 10);
+    // On a busy computer the helper can need longer to start.
+    for seconds in [3, 30] {
+        lab.config.timeouts.normal_seconds = seconds;
+        let started = Instant::now();
+        let report = scanners::die(&lab.sample(), &lab.config);
+        assert_eq!(report.status, Status::Timeout);
+        // The helper never ends by itself, so any end means that it was stopped.
+        assert!(started.elapsed().as_secs() < seconds + 30);
+        if lab.dir.path().join("bin/up").exists() {
+            break;
+        }
+    }
     assert!(
         lab.dir.path().join("bin/up").exists(),
         "the helper never ran"

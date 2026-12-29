@@ -253,6 +253,13 @@ pub fn folder(report: &FolderReport) -> String {
     for k in &report.kinds {
         line!(out, "| {} | {} | {} |", k.name, k.files, size(k.bytes));
     }
+    if report.programs.is_empty() {
+        line!(
+            out,
+            "\nThere are no programs in it, so nothing has a score."
+        );
+        return out;
+    }
     line!(
         out,
         "\n## Programs, highest score first\n\n| Score | File | Main reason |\n|---|---|---|"
@@ -812,7 +819,7 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
             );
         }
         if project.test_files > 0 {
-            line!(out, "- {} files hold tests.", project.test_files);
+            line!(out, "- Files with tests: {}", project.test_files);
         }
     }
 

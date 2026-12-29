@@ -17,11 +17,26 @@ is installed, Basira also calls its command line for deeper results.
 | `crates/python` | The Python module `basira` |
 | `app` | Basira Studio, the desktop app |
 | `rules` | Notes on YARA rule folders (rules are pointed to, not copied) |
-| `docs`, `bench`, `samples/benign` | Guides, benchmarks, harmless test files |
+| `how-to-use` | **Start here:** a guide with pictures, in English and in Egyptian Arabic, also as Word files |
+| `how-we-make` | A study book in Egyptian Arabic: how Basira works and why |
+| `docs` | Details: Studio, connecting other apps, the report's layout, tests, competitors |
+| `scripts` | Getting a fresh copy ready, all tests, bugs put in on purpose, the comparison with pefile, making the Word files |
+| `bench`, `samples/benign` | Benchmarks, harmless test files |
 
 ## Commands
 
 Run these in PowerShell from this folder.
+
+**A fresh copy from GitHub needs this once.** Install [Rust](https://rustup.rs) (it
+asks for Microsoft's C++ build tools; say yes) and [Node.js](https://nodejs.org) 22
+or newer. The Python part also needs Python 3.13 and `py -3.13 -m pip install maturin`.
+Then let this script get the building blocks, about 200 MB, into this folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+```
+
+After that everything here works without the internet.
 
 Build Basira (once, and again after the code changes):
 
@@ -56,7 +71,8 @@ See which tools are installed:
 ```
 
 Study how an app is built. This saves `report` and `blueprint` as `.md` (for
-people and AI helpers) and `.json` (for programs) in the folder after `--out`.
+people and AI helpers) and `.json` (for programs) in the folder after `--out`, and
+`build-steps.md`: small messages that help an AI build an app of the same kind.
 Give it the app's folder, a project's source code, or a package such as a ZIP,
 setup file, `.crx`, `.apk`, `.deb` or `.whl` (the full list is in
 `docs/STUDIO_GUIDE.md`). Without `--out` it prints the blueprint:
@@ -142,7 +158,7 @@ the same options as Node.
 
 ### Desktop app
 
-Build Basira Studio (about 5 minutes the first time):
+Build Basira Studio (5 to 15 minutes the first time):
 
 ```powershell
 npm.cmd run tauri -w app -- build --no-bundle
@@ -172,6 +188,16 @@ releases) show the size first and download only when you press Download. The
 most is 500 MB. When the site gives a checksum, Basira checks the file and
 warns if it is different. VirusTotal and MalwareBazaar are off until you add
 your own key in Settings, and they get a file's SHA-256 only, never the file.
+
+## Other tests
+
+`scripts\test.ps1` runs all normal tests. Three more take longer:
+
+| Command | What it does |
+|---|---|
+| `py -3.13 scripts\mutate.py 40` | Puts 40 small bugs into a copy of the engine, one at a time, and shows which ones no test notices |
+| `py -3.13 scripts\compare_pefile.py` | Compares Basira's facts about Windows programs with the well-known pefile library (needs `pip install pefile`) |
+| `cargo test --release -p basira-core --test broken_files` | Changes good files at random. Set `BASIRA_FUZZ_SECONDS` to let it run longer |
 
 ## Settings
 

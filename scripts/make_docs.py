@@ -22,7 +22,9 @@ GUIDES = [*sorted((ROOT / "how-to-use").glob("*.md")), *sorted((ROOT / "how-we-m
 ACCENT = RGBColor(0x43, 0x38, 0xCA)
 # English words inside Arabic text, with what belongs to them.
 WORD = r"[A-Za-z0-9](?:[A-Za-z0-9_.\\/:+#%&'’-]*[A-Za-z0-9_+#%])?"
-LATIN = re.compile(rf"(?=[A-Za-z]|[0-9]+-[A-Z]){WORD}(?:,? {WORD})*")
+LATIN = re.compile(
+    rf'"[^"\u0600-\u06ff]*[A-Za-z][^"\u0600-\u06ff]*"|(?=[A-Za-z]|[0-9]+-[A-Z]){WORD}(?:(?:,| &)? {WORD})*\??'
+)
 
 
 def add(parent, tag, **values):
@@ -61,7 +63,7 @@ class Writer:
             rpr = style.element.get_or_add_rPr()
             fonts = rpr.get_or_add_rFonts()
             for name in list(fonts.attrib):
-                if "Theme" in name:
+                if "theme" in name.lower():
                     del fonts.attrib[name]
             fonts.set(qn("w:cs"), "Segoe UI")
             add(rpr, "w:bCs")
@@ -84,8 +86,9 @@ class Writer:
         return paragraph
 
     def run(self, paragraph, text, bold=False, code=False, rtl=False):
+        text = text.replace("SHA-256", "SHA\u2011256")  # Never broken over two lines.
         if self.rtl and not rtl and not text[-1:].isalnum():
-            text += "\u200e"  # Keeps the last sign on the right: C++ and not ++C.
+            text = f"\u200e{text}\u200e"  # Keeps the signs in place: C++ and not ++C.
         run = paragraph.add_run(text)
         properties = run._r.get_or_add_rPr()
         if code:
@@ -156,6 +159,8 @@ class Writer:
                 paragraph = self.direct(cell.paragraphs[0])
                 paragraph.paragraph_format.space_after = Pt(2)
                 self.text(paragraph, text.replace("\\|", "|"), bold=number == 0)
+                # The heading row, and all of a short table, stay on one page.
+                paragraph.paragraph_format.keep_with_next = number == 0 or number < len(body) <= 9
                 if number == 0:
                     shade(cell._tc.get_or_add_tcPr(), "E0E7FF")
         self.doc.add_paragraph().paragraph_format.space_after = Pt(2)
@@ -166,7 +171,7 @@ class Writer:
         paragraph.paragraph_format.keep_with_next = True
         shape = paragraph.add_run().add_picture(str(self.path.parent / name))
         shape._inline.docPr.set("descr", alt)
-        most = min(self.width / shape.width, Cm(15) / shape.height, 1)
+        most = min(self.width / shape.width, Cm(10) / shape.height, 1)
         shape.width, shape.height = int(shape.width * most), int(shape.height * most)
         caption = self.direct(self.doc.add_paragraph())
         caption.alignment = WD_ALIGN_PARAGRAPH.CENTER

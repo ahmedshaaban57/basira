@@ -1399,6 +1399,7 @@ mod tests {
             inner: Vec::new(),
             foreign: false,
             main: true,
+            turn: (0, 0),
         };
         let names = |list: &[Part]| list.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
         completion(&source("complete/_x.ps1", b"[CompletionResult]::new('--runs', '--runs', [CompletionResultType]::ParameterName, 'Run it NUM times. More is better.')\n[CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Show all')"), &mut parts);
@@ -1442,6 +1443,7 @@ mod tests {
                 inner: Vec::new(),
                 foreign: false,
                 main: false,
+                turn: (0, 0),
             };
             introduction(&source).map(|part| part.name)
         };

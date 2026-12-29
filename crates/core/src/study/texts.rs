@@ -4,7 +4,7 @@
 use super::{Part, Topic};
 use aho_corasick::AhoCorasick;
 use regex::bytes::Regex;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 const MAX_WORDS: usize = 60_000;
@@ -467,7 +467,10 @@ fn orders(data: &[u8], place: &str, skipped: &HashSet<usize>) -> Vec<(usize, Vec
 
 impl Texts {
     pub fn merge(&mut self, other: Self) {
-        for (word, count) in other.counts {
+        // Sorted, because which ones still fit must not depend on chance.
+        let mut counts: Vec<_> = other.counts.into_iter().collect();
+        counts.sort_unstable();
+        for (word, count) in counts {
             self.count(word, count);
         }
         self.orders.extend(other.orders);
@@ -476,7 +479,9 @@ impl Texts {
             b.0.cmp(&a.0).then_with(|| place(a).cmp(&place(b)))
         });
         self.orders.truncate(6);
-        for (sentence, place) in other.sentences {
+        let mut sentences: Vec<_> = other.sentences.into_iter().collect();
+        sentences.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        for (sentence, place) in sentences {
             self.sentence(sentence, place);
         }
     }
@@ -487,7 +492,15 @@ impl Texts {
         }
     }
 
-    fn sentence(&mut self, text: String, home: Home) {
+    fn sentence(&mut self, mut text: String, home: Home) {
+        // The end of a line of code around the text: `Pick a colour')`.
+        let code = text.trim_end_matches([')', ']', ';', ',']);
+        if let Some(inner) = code.strip_suffix(['\'', '"'])
+            && code.len() < text.len()
+            && !inner.contains(['\'', '"'])
+        {
+            text.truncate(inner.len());
+        }
         if self.sentences.len() < MAX_SENTENCES {
             self.sentences.entry(text).or_insert(home);
         }
@@ -528,7 +541,7 @@ impl Texts {
         static NAME: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?-u)[A-Za-z][A-Za-z0-9_]{5,60}").expect("built-in pattern is valid")
         });
-        let mut counts: HashMap<String, u32> = HashMap::new();
+        let mut counts: BTreeMap<String, u32> = BTreeMap::new();
         let mut seen = HashSet::new();
         for hit in NAME.find_iter(data) {
             let is_alone = hit.start().checked_sub(1).is_some_and(|i| data[i] == 0)
@@ -580,7 +593,7 @@ impl Texts {
             if !is_language(&list) || is_title(&text) || is_from_a_library(&list) {
                 continue;
             }
-            let unique: HashSet<String> = list.into_iter().collect();
+            let unique: BTreeSet<String> = list.into_iter().collect();
             unique.into_iter().for_each(|word| self.count(word, by));
         }
         for hit in SENTENCE.find_iter(data) {

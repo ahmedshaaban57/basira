@@ -21,6 +21,8 @@ pub mod unpack;
 pub mod yara;
 
 #[cfg(test)]
+mod golden;
+#[cfg(test)]
 mod testfiles;
 
 use std::fs::File;

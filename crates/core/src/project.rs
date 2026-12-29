@@ -538,7 +538,10 @@ pub(crate) fn read_project(files: &[Entry]) -> Option<Project> {
     let mut starts: Vec<(usize, Start)> = Vec::new();
     // With how far each one is from the top. A manifest is more exact than a text.
     let mut licenses: Vec<(usize, String)> = Vec::new();
-    for file in files {
+    // What stands at the top describes the whole project, so it goes first.
+    let mut from_top: Vec<&Entry> = files.iter().collect();
+    from_top.sort_by_key(|f| f.relative.matches('/').count());
+    for file in from_top {
         let path = file.relative.as_str();
         let depth = path.matches('/').count();
         let name = path.rsplit('/').next().unwrap_or(path);
@@ -707,6 +710,17 @@ fn manifest(
             project.license = found.filter(|l| l.len() < 60).map(str::to_owned);
         }
     };
+    if name == "package.json" && depth <= 1 {
+        let package: Value = serde_json::from_str(text).unwrap_or_default();
+        let get = |part: &str, long: std::ops::RangeInclusive<usize>| {
+            let said = package[part].as_str()?.trim();
+            long.contains(&said.chars().count())
+                .then(|| said.to_owned())
+        };
+        project.name = project.name.take().or_else(|| get("name", 2..=60));
+        let about = get("description", 8..=300).map(|a| (a, path.to_owned()));
+        project.about = project.about.take().or(about);
+    }
     if project.name.is_none() && depth <= 1 {
         static NAME: LazyLock<Regex> =
             LazyLock::new(|| pattern(r#"(?m)^\s*(?:"name"|name)\s*[:=]\s*"([^"]{2,60})""#));
@@ -1134,7 +1148,11 @@ pub(crate) fn stack(project: &Project, files: &[Entry]) -> Vec<(String, String)>
         // A few helper scripts aren't what it is built on.
         if l.lines * 20 >= all {
             let share = (l.lines * 100).div_ceil(all.max(1));
-            let why = format!("{} files hold {share}% of its lines of code.", l.files);
+            let files = match l.files {
+                1 => "1 file holds".to_owned(),
+                n => format!("{n} files hold"),
+            };
+            let why = format!("{files} {share}% of its lines of code.");
             add(&l.name, why);
         }
     }

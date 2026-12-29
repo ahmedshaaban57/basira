@@ -44,7 +44,7 @@ def prepare():
     for part in ("crates", "app/src-tauri", ".cargo"):
         skip = shutil.ignore_patterns("target", "gen", "*.node")
         shutil.copytree(ROOT / part, COPY / part, dirs_exist_ok=True, ignore=skip)
-    for part in ("Cargo.toml", "Cargo.lock", "LICENSE"):
+    for part in ("Cargo.toml", "Cargo.lock", "LICENSE", "features.toml", "basira.example.toml"):
         shutil.copy2(ROOT / part, COPY / part)
     if not (COPY / "vendor").exists():
         subprocess.run(["cmd", "/c", "mklink", "/J", COPY / "vendor", ROOT / "vendor"], check=True)
