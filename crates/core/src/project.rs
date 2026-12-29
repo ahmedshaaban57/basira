@@ -1171,6 +1171,72 @@ mod tests {
     }
 
     #[test]
+    fn source_code_is_told_from_an_installed_app() {
+        let is = |names: &[&str]| {
+            let entry = |name: &&str| Entry {
+                path: name.into(),
+                relative: (*name).to_owned(),
+                size: 10,
+                online_only: false,
+            };
+            is_project(&names.iter().map(entry).collect::<Vec<_>>())
+        };
+        let many: Vec<String> = (0..10).map(|n| format!("note{n}.txt")).collect();
+        let mut many: Vec<&str> = many.iter().map(String::as_str).collect();
+        for project in [
+            &["Cargo.toml", "src/main.rs", "helper.dll"][..],
+            &["a/b/c/Cargo.toml", "a/b/c/main.rs"],
+            &["deep/in/x.py", "deep/in/y.py"],
+            &["run.py", "notes.txt"],
+            &["package.json", "yarn.lock", "x.js", "tool.exe"],
+        ] {
+            assert!(is(project), "{project:?}");
+        }
+        many[0] = "run.py";
+        assert!(is(&many));
+        many.push("one-more.txt");
+        assert!(!is(&many));
+        for app in [
+            &["readme.txt"][..],
+            &["Cargo.toml"],
+            &["tool.exe", "run.py"],
+            &["tool.exe", "a/x.py", "a/y.py"],
+            &["a/b/c/d/Cargo.toml", "a/b/c/d/main.rs"],
+            &["in/x.py", "a.txt"],
+            &["package.json", "x.js", "tool.exe"],
+            &["node_modules/a/x.js", "node_modules/a/y.js"],
+        ] {
+            assert!(!is(app), "{app:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_is_described_by_its_first_whole_sentence() {
+        let text = "// Counts the lines of every shelf. It is only for its makers.\n";
+        let first = "Counts the lines of every shelf.";
+        assert_eq!(about(text).as_deref(), Some(first));
+        assert_eq!(about("// Copyright 2026 by some people\n"), None);
+        assert_eq!(about("let a = 1;\n"), None);
+    }
+
+    #[test]
+    fn a_browser_extension_is_a_project_only_with_its_package_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |names: &[&str]| {
+            for name in names {
+                let path = dir.path().join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, r#"{"manifest_version": 3}"#).unwrap();
+            }
+            let limits = crate::folder::Limits::default();
+            is_project(&crate::folder::walk(dir.path(), &limits, &mut Vec::new()))
+        };
+        assert!(!read(&["manifest.json", "a.js", "b.js"]));
+        assert!(!read(&["x/y/package.json"]));
+        assert!(read(&["package.json"]));
+    }
+
+    #[test]
     fn reads_the_lists_of_libraries_of_many_languages() {
         for (path, text, wanted) in [
             (

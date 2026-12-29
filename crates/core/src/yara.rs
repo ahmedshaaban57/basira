@@ -322,6 +322,20 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_file_cannot_pull_in_another_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let hidden = dir.path().join("outside.txt");
+        fs::write(&hidden, "rule Hidden { condition: true }").unwrap();
+        let rules = dir.path().join("rules");
+        fs::create_dir_all(&rules).unwrap();
+        let hidden = hidden.display().to_string().replace('\\', "/");
+        let text = format!("include \"{hidden}\"\nrule Own {{ condition: true }}");
+        fs::write(rules.join("r.yar"), text).unwrap();
+        let set = RuleSet::load(&[rules], None);
+        assert_eq!((set.count, set.skipped.len()), (1, 1));
+    }
+
+    #[test]
     fn a_damaged_cache_is_rebuilt() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("r.yar"), "rule A { condition: true }").unwrap();

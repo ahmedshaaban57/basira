@@ -757,6 +757,27 @@ mod tests {
 
     /// Thousands of libraries that all share one long list of one long name.
     #[test]
+    fn an_empty_row_ends_the_list_of_libraries() {
+        let row = [0x1100u32, 0, 0, 0x1200, 0x1100].map(u32::to_le_bytes);
+        let mut text = [row.concat(), vec![0; 20], row.concat()].concat();
+        text.resize(0x200, 0);
+        text.extend(b"a.dll\0");
+        let mut data = testfiles::Pe {
+            text: &text,
+            ..testfiles::Pe::default()
+        }
+        .build();
+        // A function by its number, so that the first list isn't empty.
+        data[0x400 + 0x100..0x400 + 0x108].copy_from_slice(&(1u64 << 63 | 7).to_le_bytes());
+        let list = 0x84 + 20 + 112 + 8;
+        data[list..list + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+        data[list + 4..list + 8].copy_from_slice(&60u32.to_le_bytes());
+        let s = parse(&data).unwrap();
+        assert_eq!(s.libraries, ["a.dll"]);
+        assert_eq!(s.imports.total, 1);
+    }
+
+    #[test]
     fn a_list_that_repeats_itself_ends() {
         let mut text = Vec::new();
         for _ in 0..3000 {

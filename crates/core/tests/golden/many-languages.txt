@@ -4,8 +4,8 @@
     "notes": [],
     "path": "FOLDER",
     "name": "many-languages",
-    "files": 20,
-    "bytes": 2676,
+    "files": 21,
+    "bytes": 2778,
     "runtimes": [
       {
         "name": "Docker (it can run in a container)",
@@ -20,20 +20,20 @@
         "why": "package.json asks for express."
       },
       {
+        "name": "Python",
+        "why": "3 files hold 31% of its lines of code."
+      },
+      {
         "name": "Rust",
-        "why": "2 files hold 29% of its lines of code."
+        "why": "2 files hold 28% of its lines of code."
       },
       {
         "name": "JavaScript",
-        "why": "2 files hold 27% of its lines of code."
-      },
-      {
-        "name": "Python",
-        "why": "2 files hold 27% of its lines of code."
+        "why": "2 files hold 26% of its lines of code."
       },
       {
         "name": "Go",
-        "why": "1 file holds 12% of its lines of code."
+        "why": "1 file holds 11% of its lines of code."
       },
       {
         "name": "C#",
@@ -63,8 +63,8 @@
       },
       {
         "name": "Scripts",
-        "files": 2,
-        "bytes": 371
+        "files": 3,
+        "bytes": 473
       },
       {
         "name": "Documents",
@@ -104,17 +104,17 @@
       ],
       "languages": [
         {
+          "name": "Python",
+          "files": 3,
+          "lines": 17
+        },
+        {
           "name": "Rust",
           "files": 2,
           "lines": 15
         },
         {
           "name": "JavaScript",
-          "files": 2,
-          "lines": 14
-        },
-        {
-          "name": "Python",
           "files": 2,
           "lines": 14
         },
@@ -162,6 +162,10 @@
         },
         {
           "path": "labels/labels/main.py",
+          "why": "The program starts in this file."
+        },
+        {
+          "path": "tools/count.py",
           "why": "The program starts in this file."
         }
       ],
@@ -256,9 +260,9 @@
     ],
     "facts": {
       "name": "many-languages",
-      "description": "Source code, mostly Rust and JavaScript",
-      "size": 2676,
-      "files": 20,
+      "description": "Source code, mostly Python and Rust",
+      "size": 2778,
+      "files": 21,
       "signing": "It has no programs that could be signed.",
       "score": 0,
       "level": "low",
@@ -284,20 +288,20 @@
         "why": "package.json asks for express."
       },
       {
+        "name": "Python",
+        "why": "3 files hold 31% of its lines of code."
+      },
+      {
         "name": "Rust",
-        "why": "2 files hold 29% of its lines of code."
+        "why": "2 files hold 28% of its lines of code."
       },
       {
         "name": "JavaScript",
-        "why": "2 files hold 27% of its lines of code."
-      },
-      {
-        "name": "Python",
-        "why": "2 files hold 27% of its lines of code."
+        "why": "2 files hold 26% of its lines of code."
       },
       {
         "name": "Go",
-        "why": "1 file holds 12% of its lines of code."
+        "why": "1 file holds 11% of its lines of code."
       },
       {
         "name": "C#",
@@ -441,6 +445,11 @@
         {
           "name": "engine",
           "place": "engine/Cargo.toml",
+          "certainty": "seen"
+        },
+        {
+          "name": "tools",
+          "place": "tools/count.py",
           "certainty": "seen"
         },
         {
@@ -610,17 +619,17 @@
       ],
       "languages": [
         {
+          "name": "Python",
+          "files": 3,
+          "lines": 17
+        },
+        {
           "name": "Rust",
           "files": 2,
           "lines": 15
         },
         {
           "name": "JavaScript",
-          "files": 2,
-          "lines": 14
-        },
-        {
-          "name": "Python",
           "files": 2,
           "lines": 14
         },
@@ -668,6 +677,10 @@
         },
         {
           "path": "labels/labels/main.py",
+          "why": "The program starts in this file."
+        },
+        {
+          "path": "tools/count.py",
           "why": "The program starts in this file."
         }
       ],
@@ -767,7 +780,7 @@
     "topics": [
       {
         "word": "shelf",
-        "count": 14
+        "count": 15
       },
       {
         "word": "book",
@@ -849,8 +862,8 @@
         "certainty": "seen"
       },
       {
-        "name": "Starts the web server for the shelf.",
-        "place": "web/main.js",
+        "name": "Counts the lines of every shelf. It is only for the makers.",
+        "place": "tools/count.py",
         "certainty": "seen"
       },
       {
@@ -861,6 +874,11 @@
       {
         "name": "Prints one label for each book.",
         "place": "labels/labels/main.py",
+        "certainty": "seen"
+      },
+      {
+        "name": "Starts the web server for the shelf.",
+        "place": "web/main.js",
         "certainty": "seen"
       },
       {
@@ -875,17 +893,17 @@
 
 # many-languages
 
-A folder with 20 files, 2.6 KB. Made by Basira 0.1.0, which read the files and never ran them.
+A folder with 21 files, 2.7 KB. Made by Basira 0.1.0, which read the files and never ran them.
 
 ## What it runs on
 
 - **Docker (it can run in a container)**. Dockerfile is there.
 - **WPF (windows in .NET)**. desk/Desk.csproj says so.
 - **Express (a web server in JavaScript)**. package.json asks for express.
-- **Rust**. 2 files hold 29% of its lines of code.
-- **JavaScript**. 2 files hold 27% of its lines of code.
-- **Python**. 2 files hold 27% of its lines of code.
-- **Go**. 1 file holds 12% of its lines of code.
+- **Python**. 3 files hold 31% of its lines of code.
+- **Rust**. 2 files hold 28% of its lines of code.
+- **JavaScript**. 2 files hold 26% of its lines of code.
+- **Go**. 1 file holds 11% of its lines of code.
 - **C\#**. 1 file holds 6% of its lines of code.
 
 ## Where the app's own logic probably is
@@ -902,7 +920,7 @@ A folder with 20 files, 2.6 KB. Made by Basira 0.1.0, which read the files and n
 | Settings and data | 3 | 555 bytes |
 | Web code | 4 | 494 bytes |
 | Other | 5 | 492 bytes |
-| Scripts | 2 | 371 bytes |
+| Scripts | 3 | 473 bytes |
 | Documents | 2 | 173 bytes |
 
 There are no programs in it, so nothing has a score.
@@ -910,8 +928,8 @@ There are no programs in it, so nothing has a score.
 
 Made by Basira 0.1.0. It read the files and never ran them. "Seen" means there is a direct clue in the app. "Guessed" means only some text points to it.
 
-- What it is: Source code, mostly Rust and JavaScript
-- Size: 2.6 KB in 20 file(s)
+- What it is: Source code, mostly Python and Rust
+- Size: 2.7 KB in 21 file(s)
 - Signing: It has no programs that could be signed.
 - Basira's score: 0 of 100, low risk
 
@@ -928,9 +946,10 @@ Some of its own texts:
 - `Finds a book by its cover` (in `README.md`)
 - `Reads what was typed after shelf.` (in `web/cli.js`)
 - `Opens the window at the desk.` (in `desk/Program.cs`)
-- `Starts the web server for the shelf.` (in `web/main.js`)
+- `Counts the lines of every shelf. It is only for the makers.` (in `tools/count.py`)
 - `Adds up all shelves.` (in `engine/src/count.rs`)
 - `Prints one label for each book.` (in `labels/labels/main.py`)
+- `Starts the web server for the shelf.` (in `web/main.js`)
 - `The colour of the frame` (in `labels/labels/main.py`)
 
 ## Stack
@@ -938,10 +957,10 @@ Some of its own texts:
 - **Docker (it can run in a container)**. Dockerfile is there.
 - **WPF (windows in .NET)**. desk/Desk.csproj says so.
 - **Express (a web server in JavaScript)**. package.json asks for express.
-- **Rust**. 2 files hold 29% of its lines of code.
-- **JavaScript**. 2 files hold 27% of its lines of code.
-- **Python**. 2 files hold 27% of its lines of code.
-- **Go**. 1 file holds 12% of its lines of code.
+- **Python**. 3 files hold 31% of its lines of code.
+- **Rust**. 2 files hold 28% of its lines of code.
+- **JavaScript**. 2 files hold 26% of its lines of code.
+- **Go**. 1 file holds 11% of its lines of code.
 - **C\#**. 1 file holds 6% of its lines of code.
 
 ## Source code
@@ -951,9 +970,9 @@ Some of its own texts:
 
 | Language | Files | Lines |
 |---|---|---|
+| Python | 3 | 17 |
 | Rust | 2 | 15 |
 | JavaScript | 2 | 14 |
-| Python | 2 | 14 |
 | Go | 1 | 6 |
 | C# | 1 | 3 |
 
@@ -965,6 +984,7 @@ Some of its own texts:
 - `lend/main.go`: The program starts in this file.
 - `engine/src/main.rs`: The program starts in this file.
 - `labels/labels/main.py`: The program starts in this file.
+- `tools/count.py`: The program starts in this file.
 
 ### How its makers build and start it
 
@@ -1097,7 +1117,7 @@ In my own words: It keeps things tidy
 
 - It says about itself: `Tidy Shelf sorts your books and lends them to friends. Finds a book by its cover`
 - It says about itself: `Sorts books on a shelf.`
-- Names of its own files and folders, the most telling first: `desk`, `lend`, `cargo`, `cli`, `dockerfile`, `makefile`, `pyproject`, `web`, `plan`, `src`, `labels`, `style`, `engine`, `count`
+- Names of its own files and folders, the most telling first: `desk`, `lend`, `cargo`, `cli`, `dockerfile`, `makefile`, `pyproject`, `web`, `plan`, `src`, `labels`, `style`, `engine`, `tools`, `count`
 - Words it uses far more often than other programs, the most telling first: `shelf`, `book`, `cover`, `film`, `friend`, `lend`, `tidy`, `sort`, `later`, `also`, `export`, `hold`, `them`, `your`
 
 Some of its own texts. They show what it does. Don't reuse the wording.
@@ -1107,9 +1127,10 @@ Some of its own texts. They show what it does. Don't reuse the wording.
 - `Finds a book by its cover`
 - `Reads what was typed after shelf.`
 - `Opens the window at the desk.`
-- `Starts the web server for the shelf.`
+- `Counts the lines of every shelf. It is only for the makers.`
 - `Adds up all shelves.`
 - `Prints one label for each book.`
+- `Starts the web server for the shelf.`
 - `The colour of the frame`
 
 ## What it is built on
@@ -1117,12 +1138,12 @@ Some of its own texts. They show what it does. Don't reuse the wording.
 - `Docker (it can run in a container)`
 - `WPF (windows in .NET)`
 - `Express (a web server in JavaScript)`
+- `Python`
 - `Rust`
 - `JavaScript`
-- `Python`
 - `Go`
 - `C#`
-- Languages: Rust (15 lines), JavaScript (14 lines), Python (14 lines), Go (6 lines), C# (3 lines)
+- Languages: Python (17 lines), Rust (15 lines), JavaScript (14 lines), Go (6 lines), C# (3 lines)
 
 Libraries, 8 of 8, with their licences: `express` (usually MIT), `requests` (not stated), `rusqlite` (usually MIT), `ws` (usually MIT), `github.com/gorilla/mux` (usually BSD-3-Clause or BSD-2-Clause), `rich` (not stated), `serde` (usually MIT OR Apache-2.0), `Serilog` (usually Apache-2.0).
 
@@ -1215,7 +1236,7 @@ I haven't described it. Work it out from the facts below, tell me in one sentenc
 
 - It says about itself: `Tidy Shelf sorts your books and lends them to friends. Finds a book by its cover`
 - It says about itself: `Sorts books on a shelf.`
-- Names of its own files and folders, the most telling first: `desk`, `lend`, `cargo`, `cli`, `dockerfile`, `makefile`, `pyproject`, `web`, `plan`, `src`, `labels`, `style`, `engine`, `count`
+- Names of its own files and folders, the most telling first: `desk`, `lend`, `cargo`, `cli`, `dockerfile`, `makefile`, `pyproject`, `web`, `plan`, `src`, `labels`, `style`, `engine`, `tools`, `count`
 - Words it uses far more often than other programs, the most telling first: `shelf`, `book`, `cover`, `film`, `friend`, `lend`, `tidy`, `sort`, `later`, `also`, `export`, `hold`, `them`, `your`
 
 Some of its own texts. They show what it does. Don't reuse the wording.
@@ -1225,9 +1246,10 @@ Some of its own texts. They show what it does. Don't reuse the wording.
 - `Finds a book by its cover`
 - `Reads what was typed after shelf.`
 - `Opens the window at the desk.`
-- `Starts the web server for the shelf.`
+- `Counts the lines of every shelf. It is only for the makers.`
 - `Adds up all shelves.`
 - `Prints one label for each book.`
+- `Starts the web server for the shelf.`
 - `The colour of the frame`
 
 ## What it is built on
@@ -1235,12 +1257,12 @@ Some of its own texts. They show what it does. Don't reuse the wording.
 - `Docker (it can run in a container)`
 - `WPF (windows in .NET)`
 - `Express (a web server in JavaScript)`
+- `Python`
 - `Rust`
 - `JavaScript`
-- `Python`
 - `Go`
 - `C#`
-- Languages: Rust (15 lines), JavaScript (14 lines), Python (14 lines), Go (6 lines), C# (3 lines)
+- Languages: Python (17 lines), Rust (15 lines), JavaScript (14 lines), Go (6 lines), C# (3 lines)
 
 Libraries, 8 of 8, with their licences: `express` (usually MIT), `requests` (not stated), `rusqlite` (usually MIT), `ws` (usually MIT), `github.com/gorilla/mux` (usually BSD-3-Clause or BSD-2-Clause), `rich` (not stated), `serde` (usually MIT OR Apache-2.0), `Serilog` (usually Apache-2.0).
 

@@ -104,6 +104,10 @@ fn a_project_in_many_languages() {
             ),
             ("web/style.css", "body { color: teal }\n"),
             (
+                "tools/count.py",
+                "# Counts the lines of every shelf. It is only for the makers.\nif __name__ == '__main__':\n    print(1)\n",
+            ),
+            (
                 "engine/Cargo.toml",
                 "[package]\nname = \"engine\"\nlicense = \"Apache-2.0\"\n[dependencies]\nserde = \"1\"\nrusqlite = { version = \"0.31\", features = [\"bundled\"] }\n",
             ),

@@ -50,9 +50,11 @@ def prepare():
         subprocess.run(["cmd", "/c", "mklink", "/J", COPY / "vendor", ROOT / "vendor"], check=True)
 
 
-def test(seconds=400):
+def test(seconds=240):
     run = "cargo test --offline --locked -p basira-core --lib".split()
     environment = {**os.environ, "CARGO_TARGET_DIR": str(COPY / "build")}
+    # Without the data for a debugger each round is much faster.
+    environment |= {"CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}
     pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
     running = subprocess.Popen(run, cwd=COPY, env=environment, **pipes)
     try:

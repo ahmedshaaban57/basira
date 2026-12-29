@@ -1109,9 +1109,46 @@ mod tests {
         write(&app, "vcruntime140.dll", &pe());
         let report = scan(&app, &Limits::default());
         assert!(report.runtimes[0].name.starts_with("Native"));
+        // A helper made with .NET isn't the app's own logic either.
+        write(&app, "crashpad_handler.dll", &pe());
+        write(&app, "crashpad_handler.runtimeconfig.json", b"{}");
+        let report = scan(&app, &Limits::default());
         assert_eq!(report.logic.len(), 1);
         assert_eq!(report.logic[0].path, "mytool.exe");
         assert!(report.logic[0].reasons.len() >= 2);
+    }
+
+    #[test]
+    fn what_a_person_did_with_an_app_is_never_read() {
+        for (folder, private) in [
+            ("profile/Local State", true),
+            ("profile/cookies.sqlite", true),
+            ("profile/places.sqlite", true),
+            ("user data/visited.txt", true),
+            ("data/visited.txt", false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), "tool.exe", &pe());
+            write(dir.path(), folder, b"x");
+            let files = scan(dir.path(), &Limits::default()).files;
+            assert_eq!(files, if private { 1 } else { 2 }, "{folder}");
+        }
+    }
+
+    #[test]
+    fn what_programs_are_made_with_is_named_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let go = testfiles::Pe {
+            text: b"\xff Go buildinf:\x08",
+            ..testfiles::Pe::default()
+        }
+        .build();
+        for name in ["one.exe", "two.exe"] {
+            write(dir.path(), name, &go);
+        }
+        let report = scan(dir.path(), &Limits::default());
+        let names: Vec<_> = report.runtimes.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["Go"]);
     }
 
     #[test]

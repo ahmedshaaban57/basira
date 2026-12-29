@@ -247,6 +247,8 @@ fn two_apps_side_by_side() {
     assert!(result.stack.only_a[0].starts_with("Electron"));
     let update = result.features.iter().find(|f| f.id == "auto_update");
     assert_eq!(update.unwrap().b, None);
+    let mut features = result.features.iter();
+    assert!(features.any(|f| f.a.is_none() && f.b.is_some()));
     let text = markdown::comparison(&result);
     assert!(text.contains("| `ws` | 8.1.0 | 7.0.0 |"), "{text}");
 }

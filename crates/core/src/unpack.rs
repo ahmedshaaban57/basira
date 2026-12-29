@@ -825,6 +825,24 @@ pub mod tests {
     }
 
     #[test]
+    fn only_real_packages_are_opened() {
+        let elf = crate::testfiles::elf();
+        let mac = crate::testfiles::mach_o();
+        let zip = b"PK\x03\x04 and so on".as_slice();
+        for (name, data, expected) in [
+            ("a.zip", zip, true),
+            ("a.docx", zip, false),
+            ("a.AppImage", elf.as_slice(), true),
+            ("a.ps1", b"Write-Host hello", false),
+            ("a.txt", b"Only some words.", false),
+            ("a", mac.as_slice(), false),
+        ] {
+            let report = crate::analyze_bytes(name, data, &Options::default());
+            assert_eq!(is_package(&report), expected, "{name}");
+        }
+    }
+
+    #[test]
     fn names_cannot_leave_the_folder() {
         for bad in [
             "../x",
