@@ -247,7 +247,7 @@ pub(crate) fn is_project(files: &[Entry]) -> bool {
     let depth = |p: &str| p.matches('/').count();
     let mut code = 0;
     let (mut manifest, mut package, mut lock) = (usize::MAX, false, false);
-    let mut programs = false;
+    let (mut programs, mut on_top) = (false, false);
     let has = |wanted: &str| {
         files
             .iter()
@@ -279,6 +279,7 @@ pub(crate) fn is_project(files: &[Entry]) -> bool {
             continue;
         }
         code += usize::from(language(path).is_some());
+        on_top |= depth(path) == 0 && language(path).is_some();
         if is_manifest(&name) {
             manifest = manifest.min(depth(path));
         }
@@ -292,6 +293,8 @@ pub(crate) fn is_project(files: &[Entry]) -> bool {
     code > 0
         && (manifest == 0
             || !programs && (manifest <= 3 || package || code >= 2)
+            // One script with its notes is a small project too.
+            || !programs && on_top && files.len() <= 10
             || package && lock)
 }
 

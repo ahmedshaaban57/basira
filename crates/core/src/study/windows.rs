@@ -1,7 +1,6 @@
 //! What is on the windows and in the menus that a program carries inside it.
 
-use pelite::Wrap;
-use pelite::resources::{Directory, Name};
+use crate::resources::Program;
 
 /// Most windows or menus to read from one program.
 const MOST: usize = 60;
@@ -206,36 +205,17 @@ fn menu(data: &[u8]) -> Option<Vec<String>> {
     Some(list.iter().map(line).collect())
 }
 
-/// The English one, or else the first.
-fn in_english<'a>(languages: Directory<'a>) -> Option<&'a [u8]> {
-    let is_english = |name: &Name| matches!(name, Name::Id(id) if id & 0x3ff == 9);
-    let entry = languages
-        .entries()
-        .find(|e| e.name().is_ok_and(|n| is_english(&n)))
-        .or_else(|| languages.entries().next())?;
-    entry.entry().ok()?.data()?.bytes().ok()
-}
-
 /// The windows and the menus of a Windows program.
 pub fn read(data: &[u8]) -> (Vec<String>, Vec<String>) {
-    let all = |kind: u32| -> Option<Vec<&[u8]>> {
-        let resources = match pelite::PeFile::from_bytes(data).ok()? {
-            Wrap::T32(f) => pelite::pe32::Pe::resources(f),
-            Wrap::T64(f) => pelite::pe64::Pe::resources(f),
-        };
-        let list = resources.ok()?.root().ok()?.get_dir(Name::Id(kind)).ok()?;
-        let each = list.entries().take(MOST);
-        Some(
-            each.filter_map(|e| in_english(e.entry().ok()?.dir()?))
-                .collect(),
-        )
+    let Some(program) = Program::new(data) else {
+        return Default::default();
     };
-    let windows = all(5).unwrap_or_default().into_iter().filter_map(dialog);
-    let menus = all(4)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(menu)
-        .flatten();
+    let all = |kind| {
+        let list = program.of_kind(kind).into_iter().take(MOST);
+        list.filter_map(|(_, entry)| program.in_english(entry))
+    };
+    let windows = all(5).filter_map(dialog);
+    let menus = all(4).filter_map(menu).flatten();
     (windows.collect(), menus.collect())
 }
 

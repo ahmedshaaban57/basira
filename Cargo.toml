@@ -18,9 +18,9 @@ basira-core = { path = "crates/core" }
 clap = { version = "4.6", features = ["derive"] }
 goblin = "0.10"
 infer = "0.22"
+inno = { version = "0.7", default-features = false, features = ["extract"] }
 md-5 = "0.11"
 memchr = "2.8"
-pelite = "0.10"
 plist = { version = "1", default-features = false }
 rayon = "1"
 regex = "1"

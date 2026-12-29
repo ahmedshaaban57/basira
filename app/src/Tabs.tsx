@@ -2,10 +2,14 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ToolReport } from './api'
 import { clean, toolName, toolStatus } from './words'
 
-export function Tabs(props: { tabs: { name: string; body: () => ReactNode }[] }) {
-  const [active, setActive] = useState(0)
+export function Tabs(props: { tabs: { name: string; body: () => ReactNode }[]; start?: string }) {
+  const first = Math.max(
+    0,
+    props.tabs.findIndex((t) => t.name === props.start),
+  )
+  const [active, setActive] = useState(first)
   // Tabs that were opened stay alive, so a slow answer isn't lost on the way.
-  const [opened, setOpened] = useState<number[]>([0])
+  const [opened, setOpened] = useState<number[]>([first])
   const show = (i: number) => {
     setActive(i)
     setOpened((all) => (all.includes(i) ? all : [...all, i]))
@@ -25,6 +29,7 @@ export function Tabs(props: { tabs: { name: string; body: () => ReactNode }[] })
             key={t.name}
             id={`tab-${i}`}
             role="tab"
+            data-name={t.name}
             aria-selected={i === active}
             tabIndex={i === active ? 0 : -1}
             onClick={() => show(i)}
@@ -66,7 +71,9 @@ export function Tool(props: {
         <>
           {!(props.listed && tool.status === 'ok') && (
             <p>
-              {tool.status !== 'ok' && <strong>{toolStatus[tool.status]}. </strong>}
+              {tool.status !== 'ok' && !tool.message.startsWith(toolStatus[tool.status]) && (
+                <strong>{toolStatus[tool.status]}. </strong>
+              )}
               {clean(tool.message)}
             </p>
           )}

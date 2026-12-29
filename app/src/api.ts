@@ -284,11 +284,22 @@ export interface InstalledApp {
   folder: string
 }
 
+export type Example = 'program' | 'project' | 'versions'
+
+export interface Texts {
+  prompt: string
+  helper: string
+  /** The prompt as small messages, to be sent one after another. */
+  steps: { title: string; text: string }[]
+}
+
 export const api = {
   version: () => invoke<string>('app_version'),
   cases: () => invoke<Case[]>('list_cases'),
   details: (id: string) => invoke<Details>('get_case', { id }),
   add: (paths: string[]) => invoke<{ cases: Case[]; problems: string[] }>('add_paths', { paths }),
+  /** Writes a ready example and gives its paths. */
+  example: (which: Example) => invoke<string[]>('example_paths', { which }),
   installed: () => invoke<InstalledApp[]>('installed_apps'),
   rescan: (id: string, deep: boolean) => invoke<Case>('rescan', { id, deep }),
   remove: (id: string) => invoke<void>('remove_case', { id }),
@@ -315,6 +326,6 @@ export const api = {
   saveComparison: (a: string, b: string, into: string) => invoke<string>('save_comparison', { a, b, into }),
   sendToApp: (id: string, app: string) => invoke<string>('send_to_app', { id, app }),
   texts: (id: string, purpose: string) =>
-    invoke<{ prompt: string; helper: string }>('get_texts', { id, purpose }),
+    invoke<Texts>('get_texts', { id, purpose }),
   askHelper: (message: string) => invoke<string>('ask_helper', { message }),
 }

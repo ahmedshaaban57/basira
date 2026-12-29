@@ -21,6 +21,7 @@ export function FileView(props: { report: Report; busy: boolean; deep: boolean }
   const { report } = props
   return (
     <Tabs
+      start={props.compareWith ? 'Compare' : undefined}
       tabs={[
         { name: 'Overview', body: () => <Overview report={report} /> },
         { name: 'Made with', body: () => <MadeWith {...props} /> },

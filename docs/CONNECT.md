@@ -1,6 +1,6 @@
 # Use Basira from another app
 
-Any app can use Basira. It works fully without the other app, REA or any other tool, and the other app has no special place: it uses the same ways in as everybody else.
+Any app can use Basira. It works fully without any other tool.
 
 Basira only reads what you point it at. It never runs it, and sends nothing anywhere: what it finds goes only to the app that asked.
 
@@ -57,8 +57,9 @@ py -3.13 examples\connect\from_any_language.py "C:\Program Files\7-Zip"
 | Get the facts about one file | `scan_file` |
 | Compare two apps or versions | `compare_apps` |
 | Look for a word inside an app | `find_in_app` |
+| Get the messages that build a similar app step by step | `build_steps` |
 
-All five only read. What they find goes to the AI app you connected, so with an online AI it leaves the computer. Don't let it study what you want to keep private.
+All six only read. What they find goes to the AI app you connected, so with an online AI it leaves the computer. Don't let it study what you want to keep private.
 
 **The Claude app for Windows:** `dist\basira.mcpb` is made to be opened with it, or added under Settings, Extensions. To make that file again after a change:
 
@@ -70,7 +71,7 @@ py scripts\make_mcpb.py
 **Claude Code:** run this once.
 
 ```powershell
-claude mcp add --scope user basira -- "C:\Users\you\Documents\Basira\target\release\basira.exe" mcp
+claude mcp add --scope user basira -- "C:\PATH\TO\Basira\target\release\basira.exe" mcp
 ```
 
 To take it out again: `claude mcp remove --scope user basira`.

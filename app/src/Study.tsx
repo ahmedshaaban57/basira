@@ -9,6 +9,7 @@ import {
   type FeatureList,
   type Hit,
   type LibraryPair,
+  type Texts,
   type Study,
   type ToolReport,
 } from './api'
@@ -19,6 +20,8 @@ import { clean, cleanLines, clueKinds, count, levels, size, sureness } from './w
 export interface StudyProps {
   current: Case
   cases: Case[]
+  /** Another case that Compare opens at once. */
+  compareWith?: string
 }
 
 /** The three tabs, the same for files and folders. */
@@ -268,21 +271,29 @@ function Save(props: { label: string; save: (into: string) => Promise<string> })
   )
 }
 
-function Compare({ current, cases }: StudyProps) {
+function Compare({ current, cases, compareWith }: StudyProps) {
   const others = cases.filter((c) => c.id !== current.id && c.status === 'done')
   const [other, setOther] = useState('')
   const [result, setResult] = useState<Comparison | null>(null)
   const [rea, setRea] = useState<ToolReport | null>(null)
   const { busy, error, ask } = useAsk()
   const asking = useAsk()
-  if (!others.length) {
-    return <p className="empty">Add a second file or folder first. Then you can compare the two here.</p>
-  }
   const pick = (id: string) => {
     setOther(id)
     setResult(null)
     setRea(null)
     if (id) void ask(api.compare(current.id, id), setResult)
+  }
+  const ready = others.some((c) => c.id === compareWith)
+  useEffect(() => {
+    if (ready && compareWith) pick(compareWith)
+    // Only when the suggested case becomes ready.
+  }, [ready, compareWith])
+  if (compareWith && !ready && cases.some((c) => c.id === compareWith && c.status !== 'failed')) {
+    return <p className="empty">The second one is still being scanned. The comparison opens by itself.</p>
+  }
+  if (!others.length) {
+    return <p className="empty">Add a second file or folder first. Then you can compare the two here.</p>
   }
   return (
     <>
@@ -439,7 +450,7 @@ function Pairs({ title, list }: { title: string; list: LibraryPair[] }) {
 }
 
 function ReportTab({ current }: { current: Case }) {
-  const [texts, setTexts] = useState<{ prompt: string; helper: string } | null>(null)
+  const [texts, setTexts] = useState<Texts | null>(null)
   const [purpose, setPurpose] = useState('')
   const [copied, setCopied] = useState('')
   const [app, setApp] = useState('')
@@ -454,8 +465,8 @@ function ReportTab({ current }: { current: Case }) {
       <section>
         <h3>Save everything</h3>
         <p className="quiet">
-          Pick a folder. Basira makes a new folder in it with report.md and blueprint.md for people and AI helpers,
-          and the same as .json for programs. The App Blueprint describes how the app is built and what is still
+          Pick a folder. Basira makes a new folder in it with report.md, blueprint.md and build-steps.md for people and
+          AI helpers, and the same as .json for programs. The App Blueprint describes how the app is built and what is still
           unknown.
         </p>
         <Save label="Save report and blueprint" save={(into) => api.saveReport(current.id, purpose, into)} />
@@ -496,6 +507,10 @@ function ReportTab({ current }: { current: Case }) {
               </button>
               <span role="status">{copied}</span>
             </div>
+            <p className="quiet">
+              It is about {Math.ceil(texts.prompt.length / 4 / 100) * 100} tokens long. Tokens are the word pieces that
+              an AI counts.
+            </p>
             <details>
               <summary>Show the prompt</summary>
               <pre className="wrap">{cleanLines(texts.prompt)}</pre>
@@ -503,6 +518,7 @@ function ReportTab({ current }: { current: Case }) {
           </>
         )}
       </section>
+      {texts && <Steps steps={texts.steps} />}
       {texts && <Helper text={texts.helper} />}
       <section>
         <h3>Send to another app</h3>
@@ -522,13 +538,51 @@ function ReportTab({ current }: { current: Case }) {
         >
           <label>
             Name of the app{' '}
-            <input value={app} maxLength={40} required placeholder="For example: the other app" onChange={(e) => setApp(e.target.value)} />
+            <input value={app} maxLength={40} required placeholder="For example: My notes" onChange={(e) => setApp(e.target.value)} />
           </label>
           <button>Send</button>
           <span role="status">{clean(sent)}</span>
         </form>
       </section>
     </>
+  )
+}
+
+/** The prompt as small messages. In a test, a small AI built far more this way. */
+function Steps({ steps }: { steps: Texts['steps'] }) {
+  const [last, setLast] = useState({ step: -1, failed: false })
+  return (
+    <section>
+      <h3>Build it step by step</h3>
+      <p className="quiet">
+        Send these messages to one chat, one after another. Try what you get after each step, and go on only when it
+        works. Skip the features you don't want.
+      </p>
+      <ol className="steps">
+        {steps.map((step, i) => (
+          <li key={i} className={i <= last.step ? 'done' : undefined}>
+            <details>
+              <summary>{clean(step.title)}</summary>
+              <pre className="wrap">{cleanLines(step.text)}</pre>
+            </details>
+            <button
+              aria-label={`Copy step ${i + 1}`}
+              onClick={() =>
+                navigator.clipboard.writeText(step.text).then(
+                  () => setLast({ step: i, failed: false }),
+                  () => setLast({ step: last.step, failed: true }),
+                )
+              }
+            >
+              {i === last.step ? 'Copied' : 'Copy'}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <p role="status">
+        {last.failed && 'Windows did not allow copying. Open the step and select its text instead.'}
+      </p>
+    </section>
   )
 }
 
@@ -546,7 +600,7 @@ function Helper({ text }: { text: string }) {
   }, [])
   return (
     <section>
-      <h3>Ask Helper</h3>
+      <h3>Ask your own AI</h3>
       {!on ? (
         <p className="quiet">This is switched off. You can switch it on in Settings.</p>
       ) : (

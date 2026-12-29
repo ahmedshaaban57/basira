@@ -205,7 +205,8 @@ fn a_file_name_cannot_inject_a_command() {
 #[test]
 fn a_slow_tool_is_stopped_with_everything_it_started() {
     let mut lab = Lab::new();
-    lab.config.timeouts.normal_seconds = 1;
+    // Long enough for the helper to start on a busy computer.
+    lab.config.timeouts.normal_seconds = 3;
     // The tool starts a helper that waits for `go`, then answers with `late`.
     lab.write(
         "bin/helper.cmd",

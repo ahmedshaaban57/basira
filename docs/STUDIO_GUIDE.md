@@ -125,7 +125,7 @@ to invent what is unknown. Licences marked "usually" are only the normal licence
 of that library, so check them before you use it.
 
 **Ask your own AI** is off until you switch it on in Settings. It sends the text in the
-box, which you can change, and never a file. Without an address for Helper, the
+box, which you can change, and never a file. Without an address for a helper of your own, the
 model in Ollama on this computer answers. An AI can be wrong, so check its answer
 against the other tabs.
 
@@ -148,5 +148,5 @@ app must be made to look there. `docs/CONNECT.md` explains it and other ways.
 | "Left out" beside capa | The file is over 10 MB. Press Deep scan if you need capa's answer. Over 25 MB it is always left out, because it needs too much time and memory |
 | "Too slow" beside a tool | Raise the time limit in Settings, then scan again |
 | "This folder is no longer there" | The app was moved or removed. Add its new folder |
-| "Is it running?" after Ask your own AI | Start Ollama or Helper, then ask again |
+| "Is it running?" after asking your own AI | Start Ollama or your AI helper, then ask again |
 | "Basira was closed before this scan finished" | Press Scan again |

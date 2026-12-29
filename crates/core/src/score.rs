@@ -616,7 +616,16 @@ pub fn notes(report: &Report) -> Vec<String> {
     if report.yara.matches.iter().any(|m| rule_points(m) == 0) {
         note("Some YARA rules matched that only give information. They add no points.");
     }
-    if report.score.value == 0 {
+    let begins_like_program = report
+        .identity
+        .mime
+        .as_deref()
+        .is_some_and(|m| m.ends_with("portable-executable") || m == "application/x-executable");
+    if begins_like_program && report.structure.is_none() {
+        note(
+            "It begins like a program, but Basira can't read its parts. It may be damaged or cut off, so a low score says little here.",
+        );
+    } else if report.score.value == 0 {
         note("Nothing suspicious was found. That is a good sign, not a guarantee.");
     }
     notes
@@ -638,6 +647,13 @@ mod tests {
 
     fn look(name: &str, data: &[u8]) -> Report {
         analyze_bytes(name, data, &Options::default())
+    }
+
+    #[test]
+    fn a_broken_program_is_not_called_unsuspicious() {
+        let notes = look("tool.exe", &[&b"MZ"[..], &[0; 100]].concat()).notes;
+        assert!(notes[0].contains("damaged or cut off"), "{notes:?}");
+        assert!(notes.iter().all(|n| !n.contains("Nothing suspicious")));
     }
 
     fn ids(report: &Report) -> Vec<&str> {

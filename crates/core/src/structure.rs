@@ -1,10 +1,9 @@
 //! Headers, sections, imports and the other parts of PE, ELF and Mach-O files.
 
 use crate::report::{Exports, ImportGroup, Imports, Overlay, Resources, Section, Structure};
+use crate::resources::{Entry, Name, Program};
 use goblin::mach::{Mach, MachO, SingleArch};
 use goblin::pe::options::{ParseMode, ParseOptions};
-use pelite::Wrap;
-use pelite::resources::Name;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -65,15 +64,11 @@ fn parse_pe(data: &[u8]) -> Option<Structure> {
     // Read separately below, so a bad resource or signature can't hide the rest.
     options.parse_resources = false;
     options.parse_attribute_certificates = false;
+    // goblin has no limit here: a damaged list of imports took 9 GB of memory.
+    options.parse_imports = false;
+    options.parse_tls_data = false;
     let mut warnings = Vec::new();
-    let pe = match goblin::pe::PE::parse_with_opts(data, &options) {
-        Ok(pe) => pe,
-        Err(first) => {
-            warnings.push(format!("Imports could not be read: {first}"));
-            let options = options.with_parse_imports(false).with_parse_tls_data(false);
-            goblin::pe::PE::parse_with_opts(data, &options).ok()?
-        }
-    };
+    let pe = goblin::pe::PE::parse_with_opts(data, &options).ok()?;
     let directories = &pe.header.optional_header.as_ref()?.data_directories;
 
     let sections: Vec<Section> = pe
@@ -110,6 +105,23 @@ fn parse_pe(data: &[u8]) -> Option<Structure> {
         .map(|d| d.virtual_address as u64);
     let (resources, version_info) = pe_resources(data);
     let timestamp = pe.header.coff_header.time_date_stamp;
+    let table = directories
+        .get_import_table()
+        .filter(|d| d.virtual_address != 0 && d.size != 0);
+    let mut imported = table
+        .map(|d| imports(data, &sections, &pe, d.virtual_address, false))
+        .unwrap_or_default();
+    if table.is_some() && imported.is_empty() {
+        warnings.push("The list of borrowed functions could not be read.".into());
+    }
+    let late = directories.get_delay_import_descriptor();
+    imported.extend(
+        late.map(|d| imports(data, &sections, &pe, d.virtual_address, true))
+            .unwrap_or_default(),
+    );
+
+    let mut libraries = unique(imported.iter().map(|(library, _)| library.clone()));
+    libraries.sort_unstable();
 
     Some(Structure {
         kind: if pe.is_64 { "pe32+" } else { "pe32" }.to_owned(),
@@ -119,14 +131,12 @@ fn parse_pe(data: &[u8]) -> Option<Structure> {
         image_base: Some(pe.image_base),
         timestamp: Some(timestamp),
         timestamp_utc: (timestamp != 0).then(|| utc(timestamp)),
-        libraries: unique(pe.libraries.iter().map(|l| (*l).to_owned())),
-        imports: group_imports(pe.imports.iter().map(|i| {
-            if i.name.is_empty() || i.name.starts_with("ORDINAL ") {
-                (i.dll, format!("#{}", i.ordinal))
-            } else {
-                (i.dll, i.name.to_string())
-            }
-        })),
+        libraries,
+        imports: group_imports(
+            imported.iter().flat_map(|(library, names)| {
+                names.iter().map(move |n| (library.as_str(), n.clone()))
+            }),
+        ),
         exports: pe_exports(data, &pe),
         resources,
         version_info,
@@ -145,19 +155,77 @@ fn parse_pe(data: &[u8]) -> Option<Structure> {
     })
 }
 
+/// The libraries a program borrows from, with their functions. Those that are
+/// `late` get loaded only when the program first needs them.
+fn imports(
+    data: &[u8],
+    sections: &[Section],
+    pe: &goblin::pe::PE,
+    table: u32,
+    late: bool,
+) -> Vec<(String, Vec<String>)> {
+    /// Most bytes of names. Damaged lists can point to the same text for ever.
+    const MOST: usize = 32 << 20;
+    let at = |address: u64| {
+        let section = sections.iter().find(|s| {
+            let inside = address.checked_sub(s.virtual_address);
+            inside.is_some_and(|i| i < s.file_size)
+        })?;
+        let offset = address - section.virtual_address + section.file_offset;
+        data.get(usize::try_from(offset).ok()?..)
+    };
+    let number = |address: u64, size: usize| {
+        let bytes = at(address)?.get(..size)?;
+        Some(bytes.iter().rev().fold(0, |n, b| n << 8 | u64::from(*b)))
+    };
+    let text = |address: u64| {
+        let bytes = at(address)?;
+        let end = bytes.iter().take(4096).position(|b| *b == 0)?;
+        let text = std::str::from_utf8(&bytes[..end]).ok()?;
+        (!text.is_empty()).then(|| text.to_owned())
+    };
+    let width = if pe.is_64 { 8 } else { 4 };
+    let by_number = 1 << (width * 8 - 1);
+    let mut out = Vec::new();
+    let mut left = MOST;
+    let row_size = if late { 32 } else { 20 };
+    for row in (0..4096).map(|i| u64::from(table) + i * row_size) {
+        let field = |place: u64| number(row + place, 4);
+        // Very old programs hold whole addresses instead of distances.
+        let base = match field(0) {
+            Some(flags) if late && flags & 1 == 0 => pe.image_base,
+            _ => 0,
+        };
+        let field = |place: u64| field(place).filter(|v| *v != 0)?.checked_sub(base);
+        let Some(library) = field(if late { 4 } else { 12 }).and_then(text) else {
+            break;
+        };
+        let mut names = Vec::new();
+        // Some old compilers fill in only the second of the two lists.
+        let first = field(0).filter(|list| !late && at(*list).is_some());
+        if let Some(list) = first.or_else(|| field(16)) {
+            for entry in (0..).map(|i| list + i * width as u64) {
+                let Some(value) = number(entry, width).filter(|v| *v != 0 && left > 0) else {
+                    break;
+                };
+                let name = if value & by_number != 0 {
+                    Some(format!("#{}", value & 0xffff))
+                } else {
+                    value.checked_sub(base).and_then(|v| text(v + 2))
+                };
+                left = left.saturating_sub(32 + name.as_ref().map_or(0, String::len));
+                names.extend(name);
+            }
+        }
+        out.push((library, names));
+    }
+    out
+}
+
 /// Many libraries offer functions by number only. Those have no name, but count.
 fn pe_exports(data: &[u8], pe: &goblin::pe::PE) -> Exports {
     let mut out = exports(pe.exports.iter().map(|e| e.name.unwrap_or("(no name)")));
-    let count = |functions: &[u32]| functions.iter().filter(|f| **f != 0).count();
-    let all = match pelite::PeFile::from_bytes(data) {
-        Ok(Wrap::T32(f)) => pelite::pe32::Pe::exports(f)
-            .and_then(|e| e.functions().map(count))
-            .ok(),
-        Ok(Wrap::T64(f)) => pelite::pe64::Pe::exports(f)
-            .and_then(|e| e.functions().map(count))
-            .ok(),
-        Err(_) => None,
-    };
+    let all = Program::new(data).and_then(|p| p.exported());
     out.total = out.total.max(all.unwrap_or(0));
     out
 }
@@ -189,41 +257,27 @@ fn overlay(data: &[u8], sections: &[Section], certificate_at: Option<u64>) -> Op
 fn pe_resources(data: &[u8]) -> (Resources, BTreeMap<String, String>) {
     let mut summary = Resources::default();
     let mut info = BTreeMap::new();
-    let Ok(file) = pelite::PeFile::from_bytes(data) else {
+    let Some(program) = Program::new(data) else {
         return (summary, info);
     };
-    let resources = match file {
-        Wrap::T32(f) => pelite::pe32::Pe::resources(f),
-        Wrap::T64(f) => pelite::pe64::Pe::resources(f),
-    };
-    let Ok(resources) = resources else {
-        return (summary, info);
-    };
-    if let Ok(root) = resources.root() {
-        for entry in root.entries().take(MAX_NAMES) {
-            let label = match entry.name() {
-                Ok(Name::Id(id)) => resource_type(id),
-                Ok(name) => name.to_string(),
-                Err(_) => continue,
-            };
-            let count = match entry.entry() {
-                Ok(e) => e.dir().map_or(1, |d| d.entries().count()),
-                Err(_) => 0,
-            };
-            summary.total += count;
-            *summary.by_type.entry(label).or_default() += count;
-        }
+    let kinds = program.root().map(|r| program.entries(r));
+    for (name, entry) in kinds.unwrap_or_default().into_iter().take(MAX_NAMES) {
+        let label = match name {
+            Name::Id(id) => resource_type(id),
+            Name::Text(name) => name,
+        };
+        let count = match entry {
+            Entry::Folder(_) => program.count(entry),
+            Entry::Data { .. } => 1,
+        };
+        summary.total += count;
+        *summary.by_type.entry(label).or_default() += count;
     }
-    if let Ok(version) = resources.version_info() {
-        for language in version.translation() {
-            version.strings(*language, |key, value| {
-                // Some files have other bytes after the end of the text.
-                let value = value.split('\0').next().unwrap_or_default().trim();
-                if !value.is_empty() && info.len() < 64 {
-                    info.entry(key.to_owned())
-                        .or_insert_with(|| value.chars().take(500).collect());
-                }
-            });
+    for (key, value) in program.details() {
+        let value = value.trim();
+        if !value.is_empty() && info.len() < 64 {
+            info.entry(key)
+                .or_insert_with(|| value.chars().take(500).collect());
         }
     }
     (summary, info)
@@ -610,6 +664,45 @@ mod tests {
     }
 
     #[test]
+    fn libraries_that_load_late_are_read_too() {
+        // Put into the code section, which starts at address 0x1000.
+        let mut late = vec![0u8; 0x100];
+        let mut put = |at: usize, data: &[u8]| late[at..at + data.len()].copy_from_slice(data);
+        put(0, &1u32.to_le_bytes());
+        put(4, &0x1080u32.to_le_bytes());
+        put(16, &0x1040u32.to_le_bytes());
+        put(0x40, &0x10a0u64.to_le_bytes());
+        put(0x48, &(1u64 << 63 | 17).to_le_bytes());
+        put(0x80, b"WININET.dll\0");
+        put(0xa0, b"\0\0InternetOpenW\0");
+        let mut data = testfiles::Pe {
+            text: &late,
+            imports: &[("KERNEL32.dll", &["CreateFileW"])],
+            ..testfiles::Pe::default()
+        }
+        .build();
+        let directory = 0x84 + 20 + 112 + 13 * 8;
+        data[directory..directory + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+        data[directory + 4..directory + 8].copy_from_slice(&64u32.to_le_bytes());
+        let s = parse(&data).unwrap();
+        assert_eq!(s.libraries, ["KERNEL32.dll", "WININET.dll"]);
+        assert_eq!(s.imports.total, 3);
+        assert!(
+            s.imports.groups[&ImportGroup::Network].contains(&"WININET.dll!InternetOpenW".into())
+        );
+        let all = s.imports.groups.values().flatten();
+        assert!(all.clone().any(|n| n == "WININET.dll!#17"));
+        // A table that points into itself ends as well.
+        for at in 0x400..0x500 {
+            for odd in [0xff, 0x10, 0] {
+                let mut bad = data.clone();
+                bad[at] = odd;
+                parse(&bad).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn a_signature_is_seen_and_is_not_an_overlay() {
         let data = testfiles::Pe {
             certificate: true,
@@ -660,5 +753,38 @@ mod tests {
                 parse(&bad);
             }
         }
+    }
+
+    /// Thousands of libraries that all share one long list of one long name.
+    #[test]
+    fn a_list_that_repeats_itself_ends() {
+        let mut text = Vec::new();
+        for _ in 0..3000 {
+            text.extend(
+                [0x2_0000u32, 0, 0, 0x4_0000, 0x2_0000]
+                    .map(u32::to_le_bytes)
+                    .concat(),
+            );
+        }
+        text.resize(0x1_f000, 0);
+        text.extend(0x4_0000u64.to_le_bytes().repeat(0x2_0000 / 8 - 1));
+        text.resize(0x3_f000, 0);
+        text.extend([b'a'; 4000]);
+        text.push(0);
+        let mut data = testfiles::Pe {
+            text: &text,
+            ..testfiles::Pe::default()
+        }
+        .build();
+        let list = 0x84 + 20 + 112 + 8;
+        data[list..list + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+        data[list + 4..list + 8].copy_from_slice(&60_000u32.to_le_bytes());
+        let s = parse(&data).unwrap();
+        assert_eq!(s.libraries.len(), 1);
+        assert!(
+            (8000..9000).contains(&s.imports.total),
+            "{}",
+            s.imports.total
+        );
     }
 }

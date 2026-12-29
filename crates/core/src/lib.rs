@@ -9,6 +9,7 @@ pub mod installed;
 pub mod msi;
 pub mod project;
 pub mod report;
+mod resources;
 pub mod scan;
 pub mod score;
 pub mod signature;
@@ -47,7 +48,7 @@ pub enum Error {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("{0} is not a regular file")]
+    #[error("{0} is not a file. For a folder, use `blueprint` instead of `scan`")]
     NotAFile(PathBuf),
     #[error(transparent)]
     Config(#[from] config::ConfigError),

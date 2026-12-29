@@ -56,7 +56,7 @@ pub fn check(settings: &Helper) -> Result<()> {
 pub async fn ask(config: &Config, message: &str) -> Result<String> {
     let settings = &config.helper;
     if !settings.enabled {
-        return Err("Switch Ask Helper on in Settings first.".into());
+        return Err("Switch \"Ask your own AI\" on in Settings first.".into());
     }
     if message.trim().is_empty() || message.chars().count() > MAX_MESSAGE {
         return Err(format!("The text must have 1 to {MAX_MESSAGE} characters."));
@@ -65,7 +65,11 @@ pub async fn ask(config: &Config, message: &str) -> Result<String> {
     let local = is_this_computer(&url);
     let net = Net::chat(config.network.allow_http || local, local)?;
     let url = net.parse(url.as_str())?;
-    let name = if is_helper { "Helper" } else { "Ollama" };
+    let name = if is_helper {
+        "Your AI helper"
+    } else {
+        "Ollama"
+    };
     let body = if is_helper {
         json!({ "message": message })
     } else {
@@ -82,7 +86,7 @@ pub async fn ask(config: &Config, message: &str) -> Result<String> {
         .map_err(|e| format!("{name} gave no answer: {e} Is it running?"))?;
     let Some(answer) = answer else {
         return Err(if is_helper {
-            "Helper runs, but has nothing at this address. Check it in Settings.".into()
+            "Your AI helper runs, but has nothing at this address. Check it in Settings.".into()
         } else {
             format!(
                 "Ollama doesn't have the model {}. Check its name in Settings.",

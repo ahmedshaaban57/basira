@@ -471,7 +471,11 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
         return Some(Kind::Notice);
     }
     if name.starts_with("readme") && depth <= 1 && (is_text || name == "readme") {
-        return Some(Kind::Readme);
+        // Neither a translation nor the readme of an example speaks for the app.
+        let example = ["example", "sample", "demo"]
+            .iter()
+            .any(|w| path.starts_with(w));
+        return (!example && !is_translated(name)).then_some(Kind::Readme);
     }
     if name.ends_with(".jar") {
         return Some(Kind::Java);
@@ -717,6 +721,20 @@ fn visit_apk(data: &[u8], visit: Visit) {
 }
 
 /// An Electron archive for tests: a list, then the files one after another.
+/// Whether a file such as `readme-german.txt` or `readme.zh-cn.md` is in another
+/// language than English.
+fn is_translated(name: &str) -> bool {
+    const LANGUAGES: &str = " arabic basque brazilian bulgarian catalan chinese chinesesimplified \
+        chinesetraditional corsican croatian czech danish dutch estonian finnish french galician \
+        german greek hebrew hindi hungarian indonesian italian japanese korean latvian lithuanian \
+        norwegian persian polish portuguese romanian russian serbian slovak slovenian spanish \
+        swedish thai turkish ukrainian vietnamese \
+        ar bg br ca cn cs da de el es et eu fa fi fr gl he hi hr hu id it ja jp ko kr lt lv nl no \
+        pl pt ro ru sk sl sr sv th tr tw ua uk vi zh ";
+    let mut words = name.split(['.', '-', '_', ' ']).skip(1);
+    words.any(|word| !word.is_empty() && LANGUAGES.contains(&format!(" {word} ")))
+}
+
 #[cfg(test)]
 pub fn build_asar(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut list = serde_json::json!({ "files": {} });
@@ -744,6 +762,30 @@ pub fn build_asar(files: &[(&str, &[u8])]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translated_readmes_and_those_of_examples_stay_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = crate::Options::default();
+        let limits = folder::Limits::default();
+        let report = folder::scan_folder(dir.path(), &options, &limits, &|_, _| {}).unwrap();
+        let kind = |path: &str| choose(path, &report, false);
+        for own in [
+            "README.md",
+            "Docs/ReadMe.txt",
+            "readme-first.txt",
+            "README.en.md",
+        ] {
+            assert_eq!(kind(own), Some(Kind::Readme), "{own}");
+        }
+        for other in [
+            "Docs/ReadMe-German.txt",
+            "README.zh-CN.md",
+            "Examples/Readme.txt",
+        ] {
+            assert_eq!(kind(other), None, "{other}");
+        }
+    }
 
     #[test]
     fn only_the_newest_copy_of_an_app_is_described() {
