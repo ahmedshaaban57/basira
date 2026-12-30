@@ -135,10 +135,11 @@ $ways = [ordered]@{
     diec            = { param($f) "`"$diec`" -j `"$f`"" }
     python_yara     = { param($f) "`"$Python`" `"$PSScriptRoot\yara_scan.py`" `"$rules`" `"$f`"" }
     rea             = { param($f) "cmd.exe /d /c `"`"$rea`" inspect-artifact `"$f`" --detail complete --json`"" }
-    # capa-x brings its own rules; the Python version gets the ones in the settings.
     capa            = {
         param($f)
-        if ($capaRules) { "`"$capa`" -j -q -r `"$capaRules`" -s `"$noSignatures`" `"$f`"" } else { "`"$capa`" -j -q `"$f`"" }
+        if ($capaRules) { "`"$capa`" -j -q -r `"$capaRules`" -s `"$noSignatures`" `"$f`"" }
+        # capa-x brings its own rules and signatures.
+        else { "`"$capa`" -j -q -r `"$(Join-Path (Split-Path $capa) 'rules')`" `"$f`"" }
     }
     basira_full     = { param($f) "`"$basira`" scan --json --config `"$full`" `"$f`"" }
 }
@@ -177,8 +178,9 @@ $files = foreach ($source in $sources) {
     $copy
 }
 # EICAR is the harmless text that every antivirus uses as a test alarm.
+# It makes the antivirus show an alert, so a quick try with -Only leaves it out.
 $eicar = Join-Path $copies 'eicar.txt'
-try {
+if (-not $Only) { try {
     $text = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE' + '!$H+H*'
     if (-not (Test-Path $eicar)) { [IO.File]::WriteAllText($eicar, $text) }
     Start-Sleep 5
@@ -186,7 +188,7 @@ try {
     $files = @($files) + $eicar
 } catch {
     $notes += 'The antivirus blocked the EICAR test file, as it should, so nothing could read it.'
-}
+} }
 if ($Only) { $files = @($files | Where-Object { $_ -like "*$Only*" }) }
 
 function Get-Median($numbers) {

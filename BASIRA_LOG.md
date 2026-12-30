@@ -327,3 +327,40 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **The 20 apps with hidden names:** asked again after the first prompt changes, no app got worse.
 
 **Tests:** 202 passed, 0 failed (engine 134, command 8 and 1, Studio's Rust side 31, screens 17, Node 5, Python 6). Studio, the setup file, the wheel and `dist/basira.mcpb` were built again. Own score: 3.
+## Making Basira really finished (2026-12-28 to 2026-12-30)
+
+**Asked for:** Ahmed's request in 8 parts: state, competitors, features, updates, tests, interface, documents, final check. Branch `basira-finish`, pull request into `basira-dev`.
+
+**Added:** Inno Setup files (crate `inno`), small build messages (`build-steps.md` and in Studio), three ready examples on the first screen, passwords and keys hidden in every text, libraries that load late, `scripts/setup.ps1` for a fresh copy, the guides in `how-to-use` and the study book in `how-we-make`.
+
+**Bugs found and fixed, with the test that found them**
+
+| Bug | Found by |
+|---|---|
+| The same app gave a slightly different report each time | whole-answer tests (`golden.rs`), then real folders three times each |
+| A broken program was read from a wrong place in memory (library pelite, removed) | broken files |
+| A broken file asked for 9 GB (goblin's function list, now our own reader with a limit) | broken files |
+| Functions that load late were missing | comparison with pefile |
+| A cut-off program was called "nothing suspicious" | trying the examples |
+| `scan` on a folder gave an unclear message | odd input |
+| A project was named after a part of it, "1 files hold", an empty table, code signs at the end of a text | reading the whole answers |
+| capa-x took any folder named `rules` where Basira was started, and then had no rules | repeating the speed test |
+| `bench/run-bench.ps1` stopped when a tool was missing | running every documented command |
+| Defender flagged an old file of compiled YARA rules, left from phase 1. No program wrote such files anymore; the code for it is removed | alert during the speed test |
+| A fresh copy could not be built with the README alone | clean install |
+
+**Checks**
+- Odd input, 19 cases (empty, 3 GB, long and Arabic names, ZIP bomb, ZIP slip): no crash, nothing written outside.
+- pefile: 300 of 300 Windows programs the same in 11 facts. Scores of 250 programs did not change.
+- Broken files: 30 minutes, 34,910 files: Basira never stopped, no file took over 11 seconds, no file asked for too much memory. The package `inno` gave up on 3 of them; Basira catches that and says the setup file is damaged.
+- Bugs put in on purpose: 75 in two rounds, 3 of them did not build. Of the other 72, the tests caught 44 at first. After new tests they catch 65. The last 7 change nothing in a report, or only a limit by one.
+- Same report: 5 folders, three times each, always the same.
+- Clean install: a fresh clone, `setup.ps1` with packages from this laptop (nothing downloaded), then the README's commands: all built and worked.
+- Known security problems: 4 notes in 952 packages. chrono is used only while building; zbus_names, zvariant and zvariant_derive are for Linux. None has a fixed version yet.
+- Licences: all MIT, Apache-2.0, BSD or alike, except five MPL-2.0 packages (used unchanged inside Tauri) and one list of certificates (CDLA-Permissive-2.0).
+
+**Downloaded:** Rust and npm package updates and the `inno` packages (a few MB), Inno Setup's own setup file (14.3 MB) and WinMerge's (17.7 MB) as test files that never ran, and for the documents and the comparison python-docx, pymupdf and pefile (about 30 MB, in a private Python folder under `target`).
+
+**Left out on purpose:** malware detection, a decompiler, a sandbox, a hex view, the link to the other project (kept local), a screen in Arabic (the guides are).
+
+**Tests:** 243 passed, 0 failed, 0 skipped with `scripts\test.ps1` (engine 170 and the short run with broken files, command and MCP 9, Studio 32, screens 20, Node 5, Python 6).

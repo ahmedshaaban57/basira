@@ -170,7 +170,7 @@ Open it:
 .\target\release\basira-studio.exe
 ```
 
-To make a setup file (about 10 MB, in `target\release\bundle\nsis`), leave out
+To make a setup file (about 12 MB, in `target\release\bundle\nsis`), leave out
 `--no-bundle`. The first time, this downloads about 2.5 MB of installer tools into
 `target\.tauri`.
 
