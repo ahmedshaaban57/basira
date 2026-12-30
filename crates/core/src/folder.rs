@@ -1001,6 +1001,16 @@ fn logic(folder: &str, files: &[Entry], programs: &[Program], runtimes: &[Runtim
 #[cfg(test)]
 mod tests {
     #[test]
+    fn libraries_that_many_apps_ship_are_known() {
+        for name in ["vcruntime140.dll", "qt6core.dll", "avformat-60.dll"] {
+            assert!(is_common_library(name), "{name}");
+        }
+        for name in ["notes.dll", "my-qt6.dll", ""] {
+            assert!(!is_common_library(name), "{name}");
+        }
+    }
+
+    #[test]
     fn reads_how_apps_introduce_themselves() {
         let look = |files: &[(&str, &str)]| {
             let folder = tempfile::tempdir().unwrap();

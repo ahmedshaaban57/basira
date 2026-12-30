@@ -278,9 +278,28 @@ fn capa_x_needs_no_signatures() {
     lab.tool("capa-x", CAPA, 0);
     let report = scanners::capa(&lab.sample(), &lab.config, false);
     assert!(!lab.args("capa-x").contains(" -s "));
+    assert!(!lab.args("capa-x").contains("-r "));
     let data = report.data.unwrap();
     assert_eq!(data["engine"], "capa-x");
     assert_eq!(data["library_signatures"], true);
+}
+
+/// Else it would take a folder named `rules` where Basira was started.
+#[test]
+fn capa_x_gets_the_rules_that_came_with_it() {
+    let mut lab = Lab::new();
+    lab.tool("capa-x", CAPA, 0);
+    lab.write("bin/rules/a.yml", "");
+    scanners::capa(&lab.sample(), &lab.config, false);
+    let own = lab.dir.path().join("bin").join("rules");
+    let args = lab.args("capa-x");
+    assert!(
+        args.contains("-r ") && args.contains(&*own.to_string_lossy()),
+        "{args}"
+    );
+    lab.config.tools.capa_rules = Some(PathBuf::from(r"C:\my rules"));
+    scanners::capa(&lab.sample(), &lab.config, false);
+    assert!(lab.args("capa-x").contains(r#"-r "C:\my rules""#));
 }
 
 #[test]

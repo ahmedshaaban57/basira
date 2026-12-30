@@ -104,7 +104,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },
@@ -471,7 +470,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },
@@ -634,7 +632,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },
@@ -753,7 +750,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },
@@ -836,7 +832,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },
@@ -907,7 +902,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },
@@ -978,7 +972,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },
@@ -1095,7 +1088,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },
@@ -1675,7 +1667,6 @@
       "status": "no_rules",
       "error": null,
       "rules_loaded": 0,
-      "from_cache": false,
       "skipped": [],
       "matches": []
     },

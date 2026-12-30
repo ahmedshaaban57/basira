@@ -682,10 +682,7 @@ impl Job {
                 self.left_out += 1;
                 continue;
             };
-            let folder = to
-                .parent()
-                .is_some_and(|p| std::fs::create_dir_all(p).is_ok());
-            if folder && !to.exists() && std::fs::rename(from, &to).is_ok() {
+            if place(from, &to) {
                 self.files += 1;
             } else {
                 self.left_out += 1;
@@ -707,6 +704,14 @@ impl Job {
         let _ = std::fs::remove_dir_all(packed);
         Ok(())
     }
+}
+
+/// Moves a file to its real name, but never over another one.
+fn place(from: &Path, to: &Path) -> bool {
+    let folder = to
+        .parent()
+        .is_some_and(|p| std::fs::create_dir_all(p).is_ok());
+    folder && !to.exists() && std::fs::rename(from, to).is_ok()
 }
 
 fn octal(field: &[u8]) -> Option<u64> {
@@ -843,6 +848,31 @@ pub mod tests {
     }
 
     #[test]
+    fn disk_images_are_known_by_their_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.dmg");
+        let mut data = vec![1; 5000];
+        data.extend(b"koly");
+        data.resize(5512, 0);
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(edges(&path).unwrap().len(), 1024 + 512);
+        assert!(matches!(kind(&edges(&path).unwrap()), Some(Kind::Seven)));
+    }
+
+    #[test]
+    fn a_file_never_takes_the_place_of_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("one"), "1").unwrap();
+        std::fs::write(at("two"), "2").unwrap();
+        assert!(place(&at("one"), &at("app/bin/tool")));
+        assert!(!at("one").exists());
+        assert!(!place(&at("two"), &at("app/bin/tool")));
+        assert_eq!(std::fs::read(at("app/bin/tool")).unwrap(), b"1");
+        assert!(!place(&at("missing"), &at("other")));
+    }
+
+    #[test]
     fn names_cannot_leave_the_folder() {
         for bad in [
             "../x",
@@ -863,6 +893,18 @@ pub mod tests {
         let found = open_bytes("x.tar", &tar(evil)).unwrap();
         assert_eq!(std::fs::read_dir(&found.folder).unwrap().count(), 2);
         assert!(found.notes[0].starts_with("1 item"), "{:?}", found.notes);
+    }
+
+    #[test]
+    fn an_inner_archive_goes_only_when_its_files_came_out() {
+        let bad = tar(&[("../x", b"x")]);
+        let good = tar(&[("x", b"x")]);
+        for (inner, stays) in [(bad, true), (good, false)] {
+            let found = open_bytes("x.tar", &tar(&[("data.tar", &inner), ("a.txt", b"a")]));
+            let folder = found.as_ref().unwrap().folder.clone();
+            assert_eq!(folder.join("data.tar").exists(), stays);
+            assert_eq!(folder.join("data.tar-files/x").exists(), !stays);
+        }
     }
 
     #[test]

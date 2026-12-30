@@ -834,6 +834,45 @@ mod tests {
     }
 
     #[test]
+    fn help_deep_inside_a_folder_is_left_out() {
+        let kind = |path: &str| choose(path, &FolderReport::default(), false);
+        assert_eq!(kind("a/b/c/d/e/help.txt"), Some(Kind::Text));
+        assert_eq!(kind("a/b/c/d/e/f/help.txt"), None);
+    }
+
+    #[test]
+    fn libraries_of_other_makers_are_foreign() {
+        let program = |path: &str, product: &str, company: &str| -> folder::Program {
+            serde_json::from_value(serde_json::json!({
+                "path": path, "size": 1, "description": "", "sha256": "", "score": 0,
+                "level": "low", "reason": null, "packed": false, "signed": null,
+                "company": company, "product": product, "is_dotnet": false, "is_pyinstaller": false,
+            }))
+            .unwrap()
+        };
+        let report = FolderReport {
+            programs: vec![
+                program("engine.dll", "Notes Engine", "Example Ltd"),
+                program("zip.dll", "Zip Library", "Somebody Else"),
+                program("nameless.dll", "Zip Library", ""),
+                program("same.dll", "Notes", "Somebody Else"),
+                program("silent.dll", "", "Somebody Else"),
+                program("tool.exe", "Zip Library", "Somebody Else"),
+            ],
+            ..FolderReport::default()
+        };
+        let guests = Guests {
+            folders: Vec::new(),
+            report: &report,
+            main: Some(("notes".into(), "exampleltd".into())),
+            names: Vec::new(),
+        };
+        let foreign = report.programs.iter().map(|p| &*p.path);
+        let foreign: Vec<_> = foreign.filter(|p| guests.is_foreign(p)).collect();
+        assert_eq!(foreign, ["zip.dll", "nameless.dll"]);
+    }
+
+    #[test]
     fn only_the_newest_copy_of_an_app_is_described() {
         let dir = tempfile::tempdir().unwrap();
         let mut files = Vec::new();

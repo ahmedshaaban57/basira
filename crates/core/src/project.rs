@@ -1320,6 +1320,12 @@ mod tests {
         let python = "#!/usr/bin/env python\n\"\"\"Reads the weather from a station.\"\"\"\nimport x\nclass Station:\n    def read_wind(self): pass\n";
         assert_eq!(names(python, "Python"), ["Station", "read_wind"]);
         assert_eq!(about(python).unwrap(), "Reads the weather from a station.");
+        let long = "'''Reads the weather\nfrom an old station.\n'''\ndef _hidden(): pass\ndef test_it(): pass\ndef shown(): pass\n";
+        assert_eq!(names(long, "Python"), ["shown"]);
+        assert_eq!(
+            about(long).unwrap(),
+            "Reads the weather from an old station."
+        );
         let web = "// Copyright by someone else here\nexport const useNotes = () => 1\nexport default function App() {}\n";
         assert_eq!(names(web, "TypeScript"), ["useNotes", "App"]);
         assert_eq!(about(web), None);

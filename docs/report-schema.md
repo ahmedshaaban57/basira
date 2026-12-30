@@ -127,7 +127,6 @@ Each entry in `items` has:
 | `status` | text | `ok`, `no_rules`, `timeout` or `failed` |
 | `error` | text or null | What went wrong |
 | `rules_loaded` | number | Rules that compiled |
-| `from_cache` | true/false | True when the saved compiled rules were used |
 | `skipped` | list | Rules that did not compile: `file` and `error`. Other rules in the same file still run |
 | `matches` | list | See below |
 

@@ -241,7 +241,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             if !dir.is_dir() {
                 return Err(format!("{} is not a folder", dir.display()).into());
             }
-            let set = RuleSet::load(&[dir], None);
+            let set = RuleSet::load(&[dir]);
             if json {
                 print::json(&serde_json::json!({
                     "rules": set.count,

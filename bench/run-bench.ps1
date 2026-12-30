@@ -110,7 +110,11 @@ $local = Get-Content $Settings -Raw -Encoding utf8
 function Get-Setting($name) {
     if ($local -match "(?m)^\s*$name\s*=\s*'([^']+)'") { $Matches[1] }
 }
-$diec, $capa, $capaRules, $rea = 'diec_path', 'capa_path', 'capa_rules', 'rea_path' | ForEach-Object { Get-Setting $_ }
+# One by one: a missing setting gives nothing, and would move the others in a list.
+$diec = Get-Setting 'diec_path'
+$capa = Get-Setting 'capa_path'
+$capaRules = Get-Setting 'capa_rules'
+$rea = Get-Setting 'rea_path'
 if ($local -notmatch "(?m)^\s*rule_folders\s*=\s*\['([^']+)'") { throw "No rule folder in $Settings" }
 $rules = $Matches[1]
 if (-not $Python) { $Python = Join-Path (Split-Path $capa) 'python.exe' }
@@ -131,7 +135,11 @@ $ways = [ordered]@{
     diec            = { param($f) "`"$diec`" -j `"$f`"" }
     python_yara     = { param($f) "`"$Python`" `"$PSScriptRoot\yara_scan.py`" `"$rules`" `"$f`"" }
     rea             = { param($f) "cmd.exe /d /c `"`"$rea`" inspect-artifact `"$f`" --detail complete --json`"" }
-    capa            = { param($f) "`"$capa`" -j -q -r `"$capaRules`" -s `"$noSignatures`" `"$f`"" }
+    # capa-x brings its own rules; the Python version gets the ones in the settings.
+    capa            = {
+        param($f)
+        if ($capaRules) { "`"$capa`" -j -q -r `"$capaRules`" -s `"$noSignatures`" `"$f`"" } else { "`"$capa`" -j -q `"$f`"" }
+    }
     basira_full     = { param($f) "`"$basira`" scan --json --config `"$full`" `"$f`"" }
 }
 
@@ -150,6 +158,14 @@ $apk = Get-ChildItem "$HOME\Downloads", "$HOME\Desktop", "$HOME\Documents" -Recu
 if ($apk) { $sources += $apk.FullName }
 
 $notes = @()
+# What isn't on this computer is left out, with a note.
+$programs = @{ diec = $diec; python_yara = $Python; rea = $rea; capa = $capa }
+foreach ($way in @($programs.Keys)) {
+    if (-not $programs[$way] -or -not (Test-Path $programs[$way])) {
+        $ways.Remove($way)
+        $notes += "$way was left out, because its program was not found: $($programs[$way])"
+    }
+}
 if (-not $apk) { $notes += 'No .apk file was found on this laptop.' }
 $files = foreach ($source in $sources) {
     if (-not (Test-Path $source)) { $notes += "$source is not installed."; continue }

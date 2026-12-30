@@ -225,7 +225,13 @@ fn changed_files_never_stop_basira() {
             let mut data = good.clone();
             change(&mut data, &mut random);
             let path = folder.join(name);
-            std::fs::write(&path, &data).unwrap();
+            // An antivirus program may still be looking at the file before.
+            let mut tries = 0;
+            while let Err(problem) = std::fs::write(&path, &data) {
+                tries += 1;
+                assert!(tries < 100, "{problem}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
             MOST.store(USED.load(Relaxed), Relaxed);
             let one = Instant::now();
             let result = catch_unwind(AssertUnwindSafe(|| study(&path)));

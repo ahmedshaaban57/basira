@@ -212,7 +212,6 @@ pub struct Yara {
     pub status: YaraStatus,
     pub error: Option<String>,
     pub rules_loaded: usize,
-    pub from_cache: bool,
     pub skipped: Vec<SkippedRule>,
     pub matches: Vec<YaraMatch>,
 }

@@ -27,7 +27,7 @@ impl Rules {
         {
             return Some(rules.clone());
         }
-        let rules = Arc::new(RuleSet::load(folders, None));
+        let rules = Arc::new(RuleSet::load(folders));
         *saved = Some((now, rules.clone()));
         Some(rules)
     }

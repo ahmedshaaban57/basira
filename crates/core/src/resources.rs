@@ -329,6 +329,37 @@ mod tests {
     }
 
     #[test]
+    fn english_comes_before_other_languages() {
+        let mut data = program();
+        // Two languages in place of one: the second row goes over the details.
+        let start = Program::new(&data).unwrap();
+        let (_, entry) = start.of_kind(16).remove(0);
+        assert!(start.in_english(entry).is_some());
+        let list = data.windows(4).position(|w| w == 0x409u32.to_le_bytes());
+        let list = list.unwrap();
+        data[list - 2] = 2;
+        let row = |name: u32, target: u32| [name, target].map(u32::to_le_bytes).concat();
+        let place = |shift: u32| 0x58 + shift;
+        for (first, second, expected) in [
+            (0x407, 0x809, 2), // German, British
+            (0x809, 0x407, 1),
+            (0x809, 0x409, 2), // British, American
+            (0x407, 0x40c, 1), // German, French
+        ] {
+            let mut data = data.clone();
+            data[list..list + 8].copy_from_slice(&row(first, place(0)));
+            data[list + 8..list + 16].copy_from_slice(&row(second, place(16)));
+            let at = list - 0x40 + 0x58;
+            data[at..at + 8].copy_from_slice(&row(0x1000, 1));
+            data[at + 16..at + 24].copy_from_slice(&row(0x1000, 2));
+            let program = Program::new(&data).unwrap();
+            let (_, entry) = program.of_kind(16).remove(0);
+            let found = program.in_english(entry).unwrap().len();
+            assert_eq!(found, expected, "{first:x} {second:x}");
+        }
+    }
+
+    #[test]
     fn damaged_resources_only_end_a_list() {
         let data = program();
         let read = |data: &[u8]| {

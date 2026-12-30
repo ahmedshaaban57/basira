@@ -914,7 +914,6 @@ mod tests {
             std::fs::write(dir.path().join("r.yar"), text).unwrap();
             let options = Options {
                 rule_dirs: vec![dir.path().to_owned()],
-                cache_dir: None,
                 ..Options::default()
             };
             let report = analyze_bytes("a.txt", b"hello", &options);

@@ -735,6 +735,40 @@ mod tests {
         assert!(parse(b"\xca\xfe\xba\xbe\0\0\0\x41\0\0\0\0\0\0\0\0").is_none());
     }
 
+    /// A file for two kinds of Mac holds one program after another.
+    #[test]
+    fn parts_of_a_later_mac_program_keep_their_place() {
+        let text = |t: &str| {
+            let mut name = [0u8; 16];
+            name[..t.len()].copy_from_slice(t.as_bytes());
+            name
+        };
+        let mut program = testfiles::mach_o();
+        program[16] = 1; // one command
+        program[20] = 152; // and its size
+        program.extend([0x19u32, 152].map(u32::to_le_bytes).concat());
+        program.extend(text("__TEXT"));
+        program.extend([0x1000u64, 64, 0, 248].map(u64::to_le_bytes).concat());
+        program.extend([5u32, 5, 1, 0].map(u32::to_le_bytes).concat());
+        program.extend(text("__text"));
+        program.extend(text("__TEXT"));
+        program.extend([0x1000u64, 64].map(u64::to_le_bytes).concat());
+        program.extend([184u32, 0, 0, 0, 0, 0, 0, 0].map(u32::to_le_bytes).concat());
+        program.extend(0..64u8);
+        let mut file = vec![0; 4096];
+        file.extend(&program);
+        let mach = MachO::parse(&program, 0).unwrap();
+        let s = mach_structure(&file, &mach, 4096);
+        let part = &s.sections[0];
+        assert_eq!(
+            (part.name.as_str(), &*part.permissions),
+            ("__TEXT,__text", "r-x")
+        );
+        assert_eq!((part.file_offset, part.file_size), (4096 + 184, 64));
+        // 64 different bytes, so these are the right ones.
+        assert_eq!(part.entropy, 6.0);
+    }
+
     #[test]
     fn damaged_programs_never_crash() {
         let good = testfiles::Pe {
