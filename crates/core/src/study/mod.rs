@@ -6,7 +6,9 @@ mod evidence;
 pub mod features;
 pub mod markdown;
 mod package;
-mod sources;
+pub mod secrets;
+pub(crate) mod sources;
+pub mod steps;
 mod texts;
 pub mod whole;
 mod windows;
@@ -23,7 +25,6 @@ use evidence::{Finder, Found, known_license, same_library};
 use features::Definition;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 pub const SCHEMA_VERSION: &str = "basira.blueprint/2";
 /// Most clues to keep for one feature.
@@ -148,6 +149,9 @@ pub struct Parts {
     /// What can be typed after the program's name, such as "backup".
     #[serde(default)]
     pub commands: Vec<Part>,
+    /// Functions of a small language that it understands, such as "map(f)".
+    #[serde(default)]
+    pub functions: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,12 +272,12 @@ pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
 fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate::Result<Study> {
     let finder = Finder::new(definitions)
         .map_err(|e| crate::config::ConfigError::Features(e.to_string()))?;
-    let all = Mutex::new(Found::default());
-    let (names, notes) = visit(subject, &|source| {
-        let found = finder.look(&source);
-        all.lock().unwrap_or_else(|e| e.into_inner()).merge(found);
-    })?;
-    let mut found = all.into_inner().unwrap_or_else(|e| e.into_inner());
+    let mut found = Found::default();
+    let (names, notes) = sources::in_order(
+        |source| finder.look(source),
+        |new| found.merge(new),
+        |look| visit(subject, look),
+    )?;
     let is_source = matches!(subject, Subject::Folder(r) if r.project.is_some());
     for name in &names {
         if !is_source || !project::is_aside(name) {
@@ -1239,29 +1243,23 @@ fn search_one(subject: Subject, text: &str) -> crate::Result<Vec<Hit>> {
     }
     let lower = text.to_lowercase();
     let fits = |t: &str| t.to_lowercase().contains(&lower);
-    let hits = Mutex::new(Vec::new());
-    let put = |kind: &str, text: &str, place: &str| {
-        let mut hits = hits.lock().unwrap_or_else(|e| e.into_inner());
-        if hits.len() < MAX_HITS {
-            hits.push(Hit {
-                kind: kind.to_owned(),
-                text: text.chars().take(300).collect(),
-                place: place.to_owned(),
-            });
-        }
+    let hit = |kind: &str, text: &str, place: &str| Hit {
+        kind: kind.to_owned(),
+        text: text.chars().take(300).collect(),
+        place: place.to_owned(),
     };
+    let mut hits = Vec::new();
     if let Subject::File(report, _) = subject {
         let name = &report.file.name;
         if let Some(structure) = &report.structure {
             let libraries = structure.libraries.iter().filter(|l| fits(l));
-            libraries.for_each(|l| put("library", l, name));
+            hits.extend(libraries.map(|l| hit("library", l, name)));
             let imports = structure.imports.groups.values().flatten();
-            imports
-                .filter(|i| fits(i))
-                .for_each(|i| put("import", i, name));
+            hits.extend(imports.filter(|i| fits(i)).map(|i| hit("import", i, name)));
         }
         let capa = capabilities(&report.tools).filter(|c| fits(c));
-        capa.for_each(|c| put("capa", c, name));
+        hits.extend(capa.map(|c| hit("capa", c, name)));
+        hits.truncate(MAX_HITS);
     }
     let Ok(matcher) = aho_corasick::AhoCorasick::builder()
         .ascii_case_insensitive(true)
@@ -1269,9 +1267,10 @@ fn search_one(subject: Subject, text: &str) -> crate::Result<Vec<Hit>> {
     else {
         return Ok(Vec::new());
     };
-    let (names, _) = visit(subject, &|source| {
+    let look = |source: &sources::Source| {
         let mut end = 0;
-        for hit in matcher
+        let mut texts = Vec::new();
+        for found in matcher
             .find_iter(source.data)
             .filter(|h| {
                 // Matches close together show the same piece of text.
@@ -1283,11 +1282,17 @@ fn search_one(subject: Subject, text: &str) -> crate::Result<Vec<Hit>> {
             })
             .take(20)
         {
-            let step = 1 + hit.pattern().as_usize();
-            let around = excerpt(source.data, hit.start(), hit.end(), step);
-            put("text", &around, &source.name_at(hit.start()));
+            let step = 1 + found.pattern().as_usize();
+            let around = excerpt(source.data, found.start(), found.end(), step);
+            texts.push(hit("text", &around, &source.name_at(found.start())));
         }
-    })?;
+        texts
+    };
+    let take = |texts: Vec<Hit>| {
+        let room = MAX_HITS - hits.len();
+        hits.extend(texts.into_iter().take(room));
+    };
+    let (names, _) = sources::in_order(look, take, |look| visit(subject, look))?;
     let mut hits_so_far = Vec::new();
     for name in names.iter().filter(|n| fits(n)).take(50) {
         hits_so_far.push(Hit {
@@ -1296,7 +1301,6 @@ fn search_one(subject: Subject, text: &str) -> crate::Result<Vec<Hit>> {
             place: name.clone(),
         });
     }
-    let mut hits = hits.into_inner().unwrap_or_else(|e| e.into_inner());
     hits.append(&mut hits_so_far);
     let order = ["library", "import", "capa", "file", "text"];
     hits.sort_by_key(|h| {

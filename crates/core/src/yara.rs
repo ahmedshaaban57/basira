@@ -2,7 +2,6 @@
 
 use crate::Options;
 use crate::report::{SkippedRule, Yara, YaraHit, YaraMatch, YaraStatus};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,15 +9,12 @@ use std::sync::Arc;
 use yara_x::{Compiler, MetaValue, Rules, ScanError, Scanner, SourceCode};
 
 const MAX_HITS_PER_PATTERN: usize = 10;
-/// Change this when the cache layout or the compile settings change.
-const CACHE_VERSION: &str = "2";
 /// Names many public rule sets expect the scanner to fill in.
 const GLOBALS: [&str; 5] = ["filename", "filepath", "extension", "filetype", "owner"];
 
 pub struct RuleSet {
     rules: Rules,
     pub count: usize,
-    pub from_cache: bool,
     pub skipped: Vec<SkippedRule>,
 }
 
@@ -36,16 +32,12 @@ struct Source {
 
 impl RuleSet {
     /// Compiles every rule under `dirs`. A bad rule file is listed, never fatal.
-    pub fn load(dirs: &[PathBuf], cache_dir: Option<&Path>) -> RuleSet {
+    ///
+    /// The result stays in memory. On disk it would be a file full of malware
+    /// text, which Microsoft Defender takes for a threat.
+    pub fn load(dirs: &[PathBuf]) -> RuleSet {
         let mut skipped = Vec::new();
         let sources = read_sources(dirs, &mut skipped);
-        let key = cache_key(&sources);
-        if let Some(dir) = cache_dir
-            && let Some(mut set) = read_cache(dir, &key)
-        {
-            skipped.append(&mut set.skipped);
-            return RuleSet { skipped, ..set };
-        }
 
         let mut compiler = Compiler::new();
         // Every rule file is already loaded once; includes would load some twice.
@@ -70,15 +62,10 @@ impl RuleSet {
             }
         }
         let rules = compiler.build();
-        if let Some(dir) = cache_dir {
-            // The cache only saves time, so a full or read-only disk is not an error.
-            let _ = write_cache(dir, &key, &rules, &broken);
-        }
         skipped.extend(broken);
         RuleSet {
             count: rules.iter().len(),
             rules,
-            from_cache: false,
             skipped,
         }
     }
@@ -137,67 +124,14 @@ fn read_sources(dirs: &[PathBuf], skipped: &mut Vec<SkippedRule>) -> Vec<Source>
     sources
 }
 
-fn cache_key(sources: &[Source]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(CACHE_VERSION);
-    hash.update(crate::version());
-    for s in sources {
-        for part in [
-            s.label.as_bytes(),
-            s.path.as_os_str().as_encoded_bytes(),
-            &s.bytes,
-        ] {
-            hash.update((part.len() as u64).to_le_bytes());
-            hash.update(part);
-        }
-    }
-    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn read_cache(dir: &Path, key: &str) -> Option<RuleSet> {
-    let skipped = fs::read(dir.join(format!("{key}.json"))).ok()?;
-    let rules = fs::read(dir.join(format!("{key}.yarc"))).ok()?;
-    let rules = Rules::deserialize(rules).ok()?;
-    Some(RuleSet {
-        count: rules.iter().len(),
-        rules,
-        from_cache: true,
-        skipped: serde_json::from_slice(&skipped).ok()?,
-    })
-}
-
-fn write_cache(
-    dir: &Path,
-    key: &str,
-    rules: &Rules,
-    skipped: &[SkippedRule],
-) -> Result<(), Box<dyn std::error::Error>> {
-    fs::create_dir_all(dir)?;
-    // Written under a temporary name first, so a half-written file is never read.
-    let save = |name: String, bytes: Vec<u8>| -> std::io::Result<()> {
-        let temporary = dir.join(format!("{name}.{}.tmp", std::process::id()));
-        fs::write(&temporary, bytes)?;
-        fs::rename(&temporary, dir.join(name)).inspect_err(|_| {
-            let _ = fs::remove_file(&temporary);
-        })
-    };
-    save(format!("{key}.yarc"), rules.serialize()?)?;
-    save(format!("{key}.json"), serde_json::to_vec(skipped)?)?;
-    Ok(())
-}
-
 pub fn scan(name: &str, data: &[u8], options: &Options) -> Yara {
     let set = match &options.rules {
         Some(set) => Arc::clone(set),
         None if options.rule_dirs.is_empty() => return Yara::default(),
-        None => Arc::new(RuleSet::load(
-            &options.rule_dirs,
-            options.cache_dir.as_deref(),
-        )),
+        None => Arc::new(RuleSet::load(&options.rule_dirs)),
     };
     let mut out = Yara {
         rules_loaded: set.count,
-        from_cache: set.from_cache,
         skipped: set.skipped.clone(),
         ..Yara::default()
     };
@@ -273,7 +207,7 @@ mod tests {
         strings: $a = "needle" condition: $a and extension == ".txt" }"#;
 
     #[test]
-    fn matches_skips_broken_files_and_uses_the_cache() {
+    fn matches_and_skips_broken_files() {
         let dir = tempfile::tempdir().unwrap();
         let rules = dir.path().join("rules");
         fs::create_dir_all(rules.join("sub")).unwrap();
@@ -288,13 +222,12 @@ mod tests {
         fs::write(rules.join("notes.txt"), "not a rule").unwrap();
         let options = Options {
             rule_dirs: vec![rules.clone()],
-            cache_dir: Some(dir.path().join("cache")),
             ..Options::default()
         };
 
         let first = scan("a.txt", b"hay needle hay needle", &options);
         assert_eq!(first.status, YaraStatus::Ok);
-        assert_eq!((first.rules_loaded, first.from_cache), (3, false));
+        assert_eq!(first.rules_loaded, 3);
         assert_eq!(first.skipped.len(), 2);
         assert!(first.skipped[0].file.ends_with("broken.yar"));
         assert_eq!(first.matches.len(), 2);
@@ -305,35 +238,29 @@ mod tests {
         let offsets: Vec<_> = hit.hits.iter().map(|h| (h.offset, h.length)).collect();
         assert_eq!(offsets, [(4, 6), (15, 6)]);
 
-        let second = scan("a.txt", b"needle", &options);
-        assert!(second.from_cache);
-        assert_eq!(second.skipped, first.skipped);
-        assert_eq!(second.matches.len(), 2);
-
-        // Changing a rule file must not reuse the old cache.
+        // A changed rule file counts at once.
         fs::write(
             rules.join("sub/same.YARA"),
             "rule Other { condition: true }",
         )
         .unwrap();
-        let third = scan("a.bin", b"needle", &options);
-        assert!(!third.from_cache);
-        assert_eq!(third.matches.len(), 1);
+        let second = scan("a.bin", b"needle", &options);
+        assert_eq!(second.matches.len(), 1);
     }
 
     #[test]
-    fn a_damaged_cache_is_rebuilt() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("r.yar"), "rule A { condition: true }").unwrap();
-        let cache = dir.path().join("cache");
-        let dirs = [dir.path().to_owned()];
-        RuleSet::load(&dirs, Some(&cache));
-        for entry in fs::read_dir(&cache).unwrap() {
-            fs::write(entry.unwrap().path(), b"junk").unwrap();
-        }
-        let set = RuleSet::load(&dirs, Some(&cache));
-        assert_eq!((set.count, set.from_cache), (1, false));
-        assert!(RuleSet::load(&dirs, Some(&cache)).from_cache);
+    fn a_rule_file_cannot_pull_in_another_file() {
+        // The YARA library itself allows files under the folder Basira runs in.
+        let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+        let hidden = dir.path().join("outside.txt");
+        fs::write(&hidden, "rule Hidden { condition: true }").unwrap();
+        let rules = dir.path().join("rules");
+        fs::create_dir_all(&rules).unwrap();
+        let hidden = hidden.display().to_string().replace('\\', "/");
+        let text = format!("include \"{hidden}\"\nrule Own {{ condition: true }}");
+        fs::write(rules.join("r.yar"), text).unwrap();
+        let set = RuleSet::load(&[rules]);
+        assert_eq!((set.count, set.skipped.len()), (1, 1));
     }
 
     #[test]
@@ -344,7 +271,6 @@ mod tests {
         );
         let options = Options {
             rule_dirs: vec!["Z:/does/not/exist".into()],
-            cache_dir: None,
             ..Options::default()
         };
         let out = scan("a", b"x", &options);

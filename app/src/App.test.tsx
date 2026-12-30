@@ -179,6 +179,7 @@ beforeEach(() => {
         case 'plugin:dialog|open':
           return picked
         case 'add_paths':
+          if (args.paths.length === 2) return { cases: [file, folder], problems: [] }
           return { cases: [file], problems: ['C:\\b.exe is larger than 2 GB.'] }
         case 'rescan':
           return { ...file, status: 'queued', deep: args.deep }
@@ -248,7 +249,17 @@ beforeEach(() => {
         case 'send_to_app':
           return 'C:\\outbox\\x.json'
         case 'get_texts':
-          return { prompt: 'Help me build\nmy own app.', helper: 'What is this?' }
+          return {
+            prompt: 'Help me build\nmy own app.',
+            helper: 'What is this?',
+            steps: [
+              { title: 'Explain and plan', text: 'Help me build' },
+              { title: 'Write the tests', text: 'Write automatic tests' },
+            ],
+          }
+        case 'example_paths':
+          if (args.which === 'program') throw 'This computer has no Notepad in its Windows folder.'
+          return ['C:\\Pocket Notes 1', 'C:\\Pocket Notes 2']
         case 'ask_helper':
           return `You asked: ${args.message}`
         case 'tool_status':
@@ -515,4 +526,48 @@ test('settings are saved, and mistakes are explained', async () => {
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add a folder' })))
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText(/There is no folder/)).toBeTruthy()
+})
+
+test('the first screen has examples, and the button brings it back', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Try with Notepad' }))
+  expect(await screen.findByText(/has no Notepad/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Try a comparison' }))
+  // The comparison opens by itself.
+  expect(await screen.findByText('ws 8.1 and 7.0')).toBeTruthy()
+  expect(asked('compare_cases')).toEqual([{ cmd: 'compare_cases', args: { a: id, b: folder.id } }])
+  expect(screen.getByRole('tab', { name: 'Compare' }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Study something new' }))
+  expect(screen.getByRole('button', { name: 'Try a small project' })).toBeTruthy()
+})
+
+test('the comparison of an example waits for the second scan', async () => {
+  cases = [file, { ...folder, status: 'running' }]
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Try a comparison' }))
+  await screen.findByRole('heading', { name: 'tool.exe' })
+  await act(() => emit('case', { ...folder, status: 'running', step: 'First look', revision: 2 }))
+  expect(await screen.findByText(/opens by itself/)).toBeTruthy()
+  await act(() => emit('case', { ...folder, revision: 3 }))
+  expect(await screen.findByText('ws 8.1 and 7.0')).toBeTruthy()
+})
+
+test('the steps for an AI are copied one by one', async () => {
+  const copied: string[] = []
+  let allowed = true
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => (allowed ? void copied.push(text) : Promise.reject()) },
+  })
+  await openCase(/^tool\.exe/)
+  await screen.findByText('It looks odd.')
+  tab('Report')
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy step 2' }))
+  expect(await screen.findByText('Copied')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Copy the prompt' }))
+  expect(await screen.findByText(/Paste it into your AI helper/)).toBeTruthy()
+  expect(copied).toEqual(['Write automatic tests', 'Help me build\nmy own app.'])
+  allowed = false
+  fireEvent.click(screen.getByRole('button', { name: 'Copy step 1' }))
+  expect(await screen.findByText(/select its text instead/)).toBeTruthy()
 })

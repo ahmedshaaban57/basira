@@ -220,7 +220,14 @@ pub fn capa(path: &Path, config: &Config, deep: bool) -> ToolReport {
     let mut request = python(Run::new(program.clone(), config.timeout(deep)))
         .arg("-j")
         .arg("-q");
-    if let Some(rules) = &config.tools.capa_rules {
+    let is_capa_x = program
+        .file_stem()
+        .is_some_and(|n| n.eq_ignore_ascii_case("capa-x"));
+    // By itself capa-x prefers any folder named `rules` in the place where
+    // Basira was started, over the rules that came with it.
+    let its_own = program.with_file_name("rules");
+    let its_own = (is_capa_x && its_own.is_dir()).then_some(its_own);
+    if let Some(rules) = config.tools.capa_rules.as_ref().or(its_own.as_ref()) {
         request = request.arg("-r").arg(rules);
     }
     // A capa installed with pip has no library signatures and stops without
@@ -230,9 +237,6 @@ pub fn capa(path: &Path, config: &Config, deep: bool) -> ToolReport {
         .parent()
         .is_some_and(|dir| dir.join("python.exe").is_file());
     let mut without_signatures = false;
-    let is_capa_x = program
-        .file_stem()
-        .is_some_and(|n| n.eq_ignore_ascii_case("capa-x"));
     if let Some(signatures) = &config.tools.capa_signatures {
         request = request.arg("-s").arg(signatures);
     } else if let (true, Ok(empty)) = (from_pip, &no_signatures) {

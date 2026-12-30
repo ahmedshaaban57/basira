@@ -6,8 +6,10 @@ use crate::project;
 use crate::report::{Format, Report};
 use rayon::prelude::*;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 const MAX_FILE: u64 = 512 * 1024 * 1024;
 const MAX_ALL: u64 = 1536 * 1024 * 1024;
@@ -53,6 +55,8 @@ pub struct Source<'a> {
     pub foreign: bool,
     /// One of the app's own main programs.
     pub main: bool,
+    /// The group of files it was read in, and its place in there.
+    pub turn: (usize, usize),
 }
 
 impl Source<'_> {
@@ -67,6 +71,36 @@ impl Source<'_> {
 }
 
 type Visit<'a> = &'a (dyn Fn(Source) + Sync);
+
+/// Answers that wait for the ones before them. The last number keeps the order
+/// of the parts of one file.
+type Waiting<T> = BTreeMap<((usize, usize), usize), T>;
+
+/// Looks at many sources at once, but takes the answers in the order of the
+/// files. Without this the same app could give another report each time.
+pub fn in_order<T: Send, R>(
+    look: impl Fn(&Source) -> T + Sync,
+    mut take: impl FnMut(T) + Send,
+    run: impl FnOnce(Visit) -> R,
+) -> R {
+    let state: Mutex<(Waiting<T>, _)> = Mutex::new((BTreeMap::new(), &mut take));
+    let result = run(&|source| {
+        let turn = source.turn;
+        let answer = look(&source);
+        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+        let (waiting, take) = &mut *state;
+        // A group starts when the one before it has ended.
+        while let Some(first) = waiting.first_entry()
+            && first.key().0.0 < turn.0
+        {
+            take(first.remove());
+        }
+        waiting.insert((turn, waiting.len()), answer);
+    });
+    let (waiting, take) = state.into_inner().unwrap_or_else(|e| e.into_inner());
+    waiting.into_values().for_each(take);
+    result
+}
 
 /// Visits one file. `path` is where its bytes are, which can have another name.
 pub fn visit_file(path: &Path, report: &Report, visit: Visit) -> std::io::Result<()> {
@@ -170,31 +204,41 @@ pub fn visit_folder(
         ));
     }
     // A few at a time, because each one is loaded whole.
-    for group in chosen.chunks(32).chain(large.chunks(1)) {
-        group.par_iter().for_each(|(name, path, kind)| {
-            if let Ok(data) = read(path, MAX_FILE) {
-                let ending = crate::identify::extension(name);
-                if ending == "apk" {
-                    visit_apk(&data, visit);
-                } else if matches!(ending.as_str(), "jar" | "ja" | "xpi") {
-                    visit_archive(name, &data, *kind, visit);
-                } else {
-                    // Some apps pack this folder into one file.
-                    let shown = name.replace("node_modules.asar/", "node_modules/");
-                    let shown = match shown.strip_suffix("node_modules.asar") {
-                        Some(start) => format!("{start}node_modules"),
-                        None => shown,
-                    };
+    let groups = chosen.chunks(32).chain(large.chunks(1));
+    for (number, group) in groups.enumerate() {
+        group
+            .par_iter()
+            .enumerate()
+            .for_each(|(place, (name, path, kind))| {
+                let visit: Visit = &|source| {
                     visit(Source {
-                        main: report.logic.iter().any(|l| l.path == *name),
-                        // Beside its own package, only its main program is the app.
-                        foreign: guests.is_foreign(name)
-                            || !is_ours(name) && !report.logic.iter().any(|l| l.path == *name),
-                        ..source(&shown, *kind, &data)
+                        turn: (number, place),
+                        ..source
                     });
+                };
+                if let Ok(data) = read(path, MAX_FILE) {
+                    let ending = crate::identify::extension(name);
+                    if ending == "apk" {
+                        visit_apk(&data, visit);
+                    } else if matches!(ending.as_str(), "jar" | "ja" | "xpi") {
+                        visit_archive(name, &data, *kind, visit);
+                    } else {
+                        // Some apps pack this folder into one file.
+                        let shown = name.replace("node_modules.asar/", "node_modules/");
+                        let shown = match shown.strip_suffix("node_modules.asar") {
+                            Some(start) => format!("{start}node_modules"),
+                            None => shown,
+                        };
+                        visit(Source {
+                            main: report.logic.iter().any(|l| l.path == *name),
+                            // Beside its own package, only its main program is the app.
+                            foreign: guests.is_foreign(name)
+                                || !is_ours(name) && !report.logic.iter().any(|l| l.path == *name),
+                            ..source(&shown, *kind, &data)
+                        });
+                    }
                 }
-            }
-        });
+            });
     }
     let packed = packed_names(&files);
     let names = files.into_iter().map(|f| f.relative);
@@ -471,7 +515,11 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
         return Some(Kind::Notice);
     }
     if name.starts_with("readme") && depth <= 1 && (is_text || name == "readme") {
-        return Some(Kind::Readme);
+        // Neither a translation nor the readme of an example speaks for the app.
+        let example = ["example", "sample", "demo"]
+            .iter()
+            .any(|w| path.starts_with(w));
+        return (!example && !is_translated(name)).then_some(Kind::Readme);
     }
     if name.ends_with(".jar") {
         return Some(Kind::Java);
@@ -574,6 +622,7 @@ fn source<'a>(name: &'a str, kind: Kind, data: &'a [u8]) -> Source<'a> {
         inner,
         foreign: false,
         main: false,
+        turn: (0, 0),
     }
 }
 
@@ -645,6 +694,7 @@ fn visit_archive(name: &str, data: &[u8], kind: Kind, visit: Visit) {
             inner,
             foreign: false,
             main: false,
+            turn: (0, 0),
         });
     }
 }
@@ -717,6 +767,20 @@ fn visit_apk(data: &[u8], visit: Visit) {
 }
 
 /// An Electron archive for tests: a list, then the files one after another.
+/// Whether a file such as `readme-german.txt` or `readme.zh-cn.md` is in another
+/// language than English.
+fn is_translated(name: &str) -> bool {
+    const LANGUAGES: &str = " arabic basque brazilian bulgarian catalan chinese chinesesimplified \
+        chinesetraditional corsican croatian czech danish dutch estonian finnish french galician \
+        german greek hebrew hindi hungarian indonesian italian japanese korean latvian lithuanian \
+        norwegian persian polish portuguese romanian russian serbian slovak slovenian spanish \
+        swedish thai turkish ukrainian vietnamese \
+        ar bg br ca cn cs da de el es et eu fa fi fr gl he hi hr hu id it ja jp ko kr lt lv nl no \
+        pl pt ro ru sk sl sr sv th tr tw ua uk vi zh ";
+    let mut words = name.split(['.', '-', '_', ' ']).skip(1);
+    words.any(|word| !word.is_empty() && LANGUAGES.contains(&format!(" {word} ")))
+}
+
 #[cfg(test)]
 pub fn build_asar(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut list = serde_json::json!({ "files": {} });
@@ -744,6 +808,69 @@ pub fn build_asar(files: &[(&str, &[u8])]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translated_readmes_and_those_of_examples_stay_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = crate::Options::default();
+        let limits = folder::Limits::default();
+        let report = folder::scan_folder(dir.path(), &options, &limits, &|_, _| {}).unwrap();
+        let kind = |path: &str| choose(path, &report, false);
+        for own in [
+            "README.md",
+            "Docs/ReadMe.txt",
+            "readme-first.txt",
+            "README.en.md",
+        ] {
+            assert_eq!(kind(own), Some(Kind::Readme), "{own}");
+        }
+        for other in [
+            "Docs/ReadMe-German.txt",
+            "README.zh-CN.md",
+            "Examples/Readme.txt",
+        ] {
+            assert_eq!(kind(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn help_deep_inside_a_folder_is_left_out() {
+        let kind = |path: &str| choose(path, &FolderReport::default(), false);
+        assert_eq!(kind("a/b/c/d/e/help.txt"), Some(Kind::Text));
+        assert_eq!(kind("a/b/c/d/e/f/help.txt"), None);
+    }
+
+    #[test]
+    fn libraries_of_other_makers_are_foreign() {
+        let program = |path: &str, product: &str, company: &str| -> folder::Program {
+            serde_json::from_value(serde_json::json!({
+                "path": path, "size": 1, "description": "", "sha256": "", "score": 0,
+                "level": "low", "reason": null, "packed": false, "signed": null,
+                "company": company, "product": product, "is_dotnet": false, "is_pyinstaller": false,
+            }))
+            .unwrap()
+        };
+        let report = FolderReport {
+            programs: vec![
+                program("engine.dll", "Notes Engine", "Example Ltd"),
+                program("zip.dll", "Zip Library", "Somebody Else"),
+                program("nameless.dll", "Zip Library", ""),
+                program("same.dll", "Notes", "Somebody Else"),
+                program("silent.dll", "", "Somebody Else"),
+                program("tool.exe", "Zip Library", "Somebody Else"),
+            ],
+            ..FolderReport::default()
+        };
+        let guests = Guests {
+            folders: Vec::new(),
+            report: &report,
+            main: Some(("notes".into(), "exampleltd".into())),
+            names: Vec::new(),
+        };
+        let foreign = report.programs.iter().map(|p| &*p.path);
+        let foreign: Vec<_> = foreign.filter(|p| guests.is_foreign(p)).collect();
+        assert_eq!(foreign, ["zip.dll", "nameless.dll"]);
+    }
 
     #[test]
     fn only_the_newest_copy_of_an_app_is_described() {
@@ -845,6 +972,32 @@ mod tests {
         assert_eq!(seen[0].0, Kind::Data);
         assert_eq!(seen[1].1, "app.jar/a/Main.class");
         assert_eq!(seen[1].2, b"first text\0");
+    }
+
+    #[test]
+    fn answers_come_in_the_order_of_the_files() {
+        let mut taken = Vec::new();
+        in_order(
+            |s| s.name.to_owned(),
+            |name| taken.push(name),
+            |visit| {
+                let turns = [
+                    ("c", (0, 2)),
+                    ("a", (0, 0)),
+                    ("b1", (0, 1)),
+                    ("b2", (0, 1)),
+                    ("e", (1, 1)),
+                    ("d", (1, 0)),
+                ];
+                for (name, turn) in turns {
+                    visit(Source {
+                        turn,
+                        ..source(name, Kind::Data, b"")
+                    });
+                }
+            },
+        );
+        assert_eq!(taken, ["a", "b1", "b2", "c", "d", "e"]);
     }
 
     #[test]

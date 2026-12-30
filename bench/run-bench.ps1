@@ -110,7 +110,11 @@ $local = Get-Content $Settings -Raw -Encoding utf8
 function Get-Setting($name) {
     if ($local -match "(?m)^\s*$name\s*=\s*'([^']+)'") { $Matches[1] }
 }
-$diec, $capa, $capaRules, $rea = 'diec_path', 'capa_path', 'capa_rules', 'rea_path' | ForEach-Object { Get-Setting $_ }
+# One by one: a missing setting gives nothing, and would move the others in a list.
+$diec = Get-Setting 'diec_path'
+$capa = Get-Setting 'capa_path'
+$capaRules = Get-Setting 'capa_rules'
+$rea = Get-Setting 'rea_path'
 if ($local -notmatch "(?m)^\s*rule_folders\s*=\s*\['([^']+)'") { throw "No rule folder in $Settings" }
 $rules = $Matches[1]
 if (-not $Python) { $Python = Join-Path (Split-Path $capa) 'python.exe' }
@@ -131,7 +135,12 @@ $ways = [ordered]@{
     diec            = { param($f) "`"$diec`" -j `"$f`"" }
     python_yara     = { param($f) "`"$Python`" `"$PSScriptRoot\yara_scan.py`" `"$rules`" `"$f`"" }
     rea             = { param($f) "cmd.exe /d /c `"`"$rea`" inspect-artifact `"$f`" --detail complete --json`"" }
-    capa            = { param($f) "`"$capa`" -j -q -r `"$capaRules`" -s `"$noSignatures`" `"$f`"" }
+    capa            = {
+        param($f)
+        if ($capaRules) { "`"$capa`" -j -q -r `"$capaRules`" -s `"$noSignatures`" `"$f`"" }
+        # capa-x brings its own rules and signatures.
+        else { "`"$capa`" -j -q -r `"$(Join-Path (Split-Path $capa) 'rules')`" `"$f`"" }
+    }
     basira_full     = { param($f) "`"$basira`" scan --json --config `"$full`" `"$f`"" }
 }
 
@@ -150,6 +159,14 @@ $apk = Get-ChildItem "$HOME\Downloads", "$HOME\Desktop", "$HOME\Documents" -Recu
 if ($apk) { $sources += $apk.FullName }
 
 $notes = @()
+# What isn't on this computer is left out, with a note.
+$programs = @{ diec = $diec; python_yara = $Python; rea = $rea; capa = $capa }
+foreach ($way in @($programs.Keys)) {
+    if (-not $programs[$way] -or -not (Test-Path $programs[$way])) {
+        $ways.Remove($way)
+        $notes += "$way was left out, because its program was not found: $($programs[$way])"
+    }
+}
 if (-not $apk) { $notes += 'No .apk file was found on this laptop.' }
 $files = foreach ($source in $sources) {
     if (-not (Test-Path $source)) { $notes += "$source is not installed."; continue }
@@ -161,8 +178,9 @@ $files = foreach ($source in $sources) {
     $copy
 }
 # EICAR is the harmless text that every antivirus uses as a test alarm.
+# It makes the antivirus show an alert, so a quick try with -Only leaves it out.
 $eicar = Join-Path $copies 'eicar.txt'
-try {
+if (-not $Only) { try {
     $text = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE' + '!$H+H*'
     if (-not (Test-Path $eicar)) { [IO.File]::WriteAllText($eicar, $text) }
     Start-Sleep 5
@@ -170,7 +188,7 @@ try {
     $files = @($files) + $eicar
 } catch {
     $notes += 'The antivirus blocked the EICAR test file, as it should, so nothing could read it.'
-}
+} }
 if ($Only) { $files = @($files | Where-Object { $_ -like "*$Only*" }) }
 
 function Get-Median($numbers) {

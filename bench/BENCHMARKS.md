@@ -64,7 +64,7 @@ This is the memory that a program and its helpers had reserved together at the w
 2. **Don't let capa read very large programs in a normal scan.** On Obsidian.exe it took half of this laptop's memory and gave no answer.
 3. **Nothing else is worth moving to Rust now.** Detect It Easy takes 0.5 to 8 seconds and REA 4 to 6, and capa hides both.
 
-Loading compiled rules from a file would cut about 2 seconds from each `basira scan`. It was built in phase 1 and is off, because Microsoft Defender took the file for a threat.
+Loading compiled rules from a file would cut about 2 seconds from each `basira scan`. It was built in phase 1, but Microsoft Defender took the file for a threat, so Basira no longer has it.
 
 ## How it was measured
 

@@ -239,7 +239,7 @@ imports = ["sqlite3_open", "sqlite3_open_v2", "sqlite3_prepare_v2"]
 code = ["indexedDB"]
 capa = ["sqlite"]
 strings = ["SQLite format 3", "CREATE TABLE IF NOT EXISTS"]
-symbols = ["/usr/lib/libsqlite3.dylib", "/CoreData.framework/"]
+symbols = ["/usr/lib/libsqlite3.dylib", "/CoreData.framework/", "sqlite3.connect("]
 
 [[feature]]
 id = "settings"

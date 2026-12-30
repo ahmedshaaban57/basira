@@ -2,8 +2,8 @@
 
 use crate::print;
 use basira_core::scan::Scan;
-use basira_core::study::markdown;
 use basira_core::study::whole::{self, Blueprint, Scanned};
+use basira_core::study::{markdown, steps};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -57,7 +57,8 @@ pub fn blueprint(path: &Path, settings: &Scan, about: &str, to: To) -> Result<()
     save(&out, "report.json", &json)?;
     save(&out, "report.md", &text)?;
     save(&out, "blueprint.json", &pretty(&study)?)?;
-    save(&out, "blueprint.md", &markdown::blueprint(&study, about))
+    save(&out, "blueprint.md", &markdown::blueprint(&study, about))?;
+    save(&out, "build-steps.md", &steps::markdown(&study, about))
 }
 
 /// Saves a comparison, or prints it.

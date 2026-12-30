@@ -616,7 +616,16 @@ pub fn notes(report: &Report) -> Vec<String> {
     if report.yara.matches.iter().any(|m| rule_points(m) == 0) {
         note("Some YARA rules matched that only give information. They add no points.");
     }
-    if report.score.value == 0 {
+    let begins_like_program = report
+        .identity
+        .mime
+        .as_deref()
+        .is_some_and(|m| m.ends_with("portable-executable") || m == "application/x-executable");
+    if begins_like_program && report.structure.is_none() {
+        note(
+            "It begins like a program, but Basira can't read its parts. It may be damaged or cut off, so a low score says little here.",
+        );
+    } else if report.score.value == 0 {
         note("Nothing suspicious was found. That is a good sign, not a guarantee.");
     }
     notes
@@ -632,12 +641,21 @@ fn says_chromium(report: &Report) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::{is_pattern, rule_points, yara_reasons};
+    use crate::report::YaraMatch;
     use crate::report::{Format, Level, Report};
     use crate::testfiles::Pe;
     use crate::{Options, analyze_bytes};
 
     fn look(name: &str, data: &[u8]) -> Report {
         analyze_bytes(name, data, &Options::default())
+    }
+
+    #[test]
+    fn a_broken_program_is_not_called_unsuspicious() {
+        let notes = look("tool.exe", &[&b"MZ"[..], &[0; 100]].concat()).notes;
+        assert!(notes[0].contains("damaged or cut off"), "{notes:?}");
+        assert!(notes.iter().all(|n| !n.contains("Nothing suspicious")));
     }
 
     fn ids(report: &Report) -> Vec<&str> {
@@ -654,6 +672,62 @@ mod tests {
                 x as u8
             })
             .collect()
+    }
+
+    #[test]
+    fn a_search_pattern_is_not_a_command() {
+        for pattern in [
+            "vssadmin.*delete",
+            r"(?i)vssadmin",
+            r"\b(vss|del)",
+            "[^a]vss",
+        ] {
+            assert!(is_pattern(pattern), "{pattern}");
+        }
+        for command in ["vssadmin delete shadows /all", "del /q *.*"] {
+            assert!(!is_pattern(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_rule_says_how_serious_it_is() {
+        let rule = |name: &str, meta: serde_json::Value| YaraMatch {
+            rule: name.into(),
+            file: "rules.yar".into(),
+            tags: Vec::new(),
+            meta: serde_json::from_value(meta).unwrap(),
+            hits: Vec::new(),
+        };
+        let look = |rules: &[YaraMatch]| {
+            let mut found = Vec::new();
+            yara_reasons(rules, &mut |_: &str, points, text: String| {
+                found.push((points, text));
+            });
+            found.pop()
+        };
+        let plain = || rule("HasDebugData", serde_json::json!({}));
+        let trojan = || rule("Some_Trojan", serde_json::json!({}));
+        let (points, text) = look(&[plain(), plain()]).unwrap();
+        assert_eq!(points, 5);
+        assert!(text.contains("matches 2 YARA rule(s)") && text.contains("don't say"));
+        let (points, text) = look(&[plain(), trojan()]).unwrap();
+        assert_eq!(points, 35);
+        assert!(text.contains("Some_Trojan") && !text.contains("more"));
+        let (points, text) = look(&[trojan(), trojan(), trojan()]).unwrap();
+        assert_eq!(points, 45);
+        assert!(text.contains("and 2 more"));
+        for (meta, wanted) in [
+            (serde_json::json!({"severity": "critical"}), 45),
+            (serde_json::json!({"level": "Medium"}), 25),
+            (serde_json::json!({"threat_level": "low"}), 10),
+            (serde_json::json!({"score": 80}), 40),
+            (serde_json::json!({"severity": 100}), 50),
+            // Nobody agrees on what a small number means.
+            (serde_json::json!({"severity": 10}), 5),
+        ] {
+            assert_eq!(rule_points(&rule("x", meta.clone())), wanted, "{meta}");
+        }
+        assert!(look(&[rule("x", serde_json::json!({"severity": "info"}))]).is_none());
     }
 
     #[test]
@@ -840,7 +914,6 @@ mod tests {
             std::fs::write(dir.path().join("r.yar"), text).unwrap();
             let options = Options {
                 rule_dirs: vec![dir.path().to_owned()],
-                cache_dir: None,
                 ..Options::default()
             };
             let report = analyze_bytes("a.txt", b"hello", &options);

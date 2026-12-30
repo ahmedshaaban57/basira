@@ -5,7 +5,7 @@ use crate::cases::{Details, Kind, Result, Status, Store, explain, read_json, wri
 use basira_core::Config;
 use basira_core::study::compare::{self, Comparison};
 use basira_core::study::features::{self, Definition};
-use basira_core::study::{self, Hit, Study, Subject, markdown};
+use basira_core::study::{self, Hit, Study, Subject, markdown, steps};
 use basira_core::tools::{ToolReport, rea};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -240,6 +240,7 @@ pub fn save_report(store: &Store, id: &str, purpose: &str, into: &Path) -> Resul
             ("report.md", text),
             ("blueprint.json", pretty(&study)?),
             ("blueprint.md", markdown::blueprint(&study, purpose)),
+            ("build-steps.md", steps::markdown(&study, purpose)),
         ],
     )
 }
@@ -327,7 +328,13 @@ mod tests {
         let blueprint = fs::read_to_string(folder.join("blueprint.md")).unwrap();
         assert!(blueprint.contains("It keeps my notes"));
         assert_eq!(folder, dir.path().join("a.js - Basira"));
-        for name in ["report.json", "report.md", "blueprint.json", "blueprint.md"] {
+        for name in [
+            "report.json",
+            "report.md",
+            "blueprint.json",
+            "blueprint.md",
+            "build-steps.md",
+        ] {
             assert!(
                 fs::metadata(folder.join(name)).unwrap().len() > 100,
                 "{name}"
@@ -345,7 +352,7 @@ mod tests {
         let store = Store::new(dir.path().join("cases")).unwrap();
         let id = case(&store, dir.path(), "a.js", "autoUpdater.checkForUpdates()");
         for (name, folder) in [
-            ("the other app", "other-app"),
+            ("Notes", "notes"),
             (" My app-2 ", "my app-2"),
             ("تطبيقي", "تطبيقي"),
         ] {

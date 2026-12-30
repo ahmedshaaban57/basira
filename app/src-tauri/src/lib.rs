@@ -1,6 +1,7 @@
 //! Basira Studio's Rust side: the commands that the screen can call.
 
 mod cases;
+mod examples;
 mod helper;
 mod jobs;
 mod lookup;
@@ -77,6 +78,12 @@ async fn get_case(studio: State<'_, Studio>, id: String) -> Result<Details> {
 #[tauri::command]
 async fn installed_apps() -> Result<Vec<basira_core::installed::App>> {
     background(|| Ok(basira_core::installed::apps(""))).await
+}
+
+#[tauri::command]
+async fn example_paths(studio: State<'_, Studio>, which: String) -> Result<Vec<PathBuf>> {
+    let room = studio.store.root().with_file_name("examples");
+    background(move || examples::paths(&which, &room)).await
 }
 
 #[derive(Serialize)]
@@ -317,6 +324,7 @@ async fn send_to_app(studio: State<'_, Studio>, id: String, app: String) -> Resu
 
 #[derive(Serialize)]
 struct Texts {
+    steps: Vec<basira_core::study::steps::Step>,
     /// Asks an AI for a new app of one's own.
     prompt: String,
     /// The question for Helper, which the user can change first.
@@ -329,6 +337,7 @@ async fn get_texts(studio: State<'_, Studio>, id: String, purpose: String) -> Re
     background(move || {
         let study = studies::get(&store, &id)?;
         Ok(Texts {
+            steps: basira_core::study::steps::steps(&study, &purpose),
             prompt: basira_core::study::markdown::prompt(&study, &purpose),
             helper: helper::message(&study),
         })
@@ -422,6 +431,7 @@ pub fn run() {
             list_cases,
             get_case,
             add_paths,
+            example_paths,
             installed_apps,
             rescan,
             remove_case,

@@ -20,7 +20,7 @@ version; a changed or removed field gets a new version number.
 | `tools` | list | Answers from outside tools, see below. Empty when none were asked |
 | `score` | object | Risk score with reasons |
 | `signature` | object or null | Who signed the file and whether Windows accepts it, see below. Null when signing doesn't apply or wasn't checked |
-| `notes` | list of text | Useful facts that say nothing about risk |
+| `notes` | list of text | Useful facts that add no points, for example that a program looks damaged |
 | `elapsed_ms` | number | How long the analysis took, in milliseconds |
 
 ## `file`
@@ -80,7 +80,7 @@ still look valid.
 | `timestamp` | number or null | Raw build-time field (Windows files), in seconds since 1970 |
 | `timestamp_utc` | text or null | The same as a date. Many modern build tools store a random value here |
 | `sections` | list | See below |
-| `libraries` | list of text | Libraries the program loads |
+| `libraries` | list of text | Libraries the program loads, also the ones it loads only when it needs them (delay-loaded) |
 | `imports.total` | number | Exact number of imported functions |
 | `imports.groups` | object | Functions by purpose: `network`, `file`, `registry`, `process_injection`, `crypto`, `anti_debug`, `other`. At most 1,000 names per group |
 | `exports.total` | number | Exact number of exported functions |
@@ -127,7 +127,6 @@ Each entry in `items` has:
 | `status` | text | `ok`, `no_rules`, `timeout` or `failed` |
 | `error` | text or null | What went wrong |
 | `rules_loaded` | number | Rules that compiled |
-| `from_cache` | true/false | True when the saved compiled rules were used |
 | `skipped` | list | Rules that did not compile: `file` and `error`. Other rules in the same file still run |
 | `matches` | list | See below |
 
@@ -173,7 +172,7 @@ What `data` holds:
 - `die`: `items`, each with `kind`, `name`, `version`, `info`, `text`, `file_type` and `guess` (true when Detect It Easy itself marks it as a guess).
 - `capa`: `engine` (`capa`, `capa-x` or `capa-rs`), `library_signatures` (false when it ran without them) and `capabilities` with `name`, `namespace`, `attack`, `mbc` and `places`. capa-rs doesn't link techniques to single capabilities, so its `attack` and `mbc` lists sit next to `capabilities`.
 - `rea`, `rea_analyze`: REA's own JSON, unchanged. When REA refuses a file, its explanation is kept here too.
-- `7zip`: `total` and `files`, the names inside a setup file made with NSIS or MSI. `scan` unpacks nothing; `blueprint` does, into a temporary folder.
+- `7zip`: `total` and `files`, the names inside a setup file made with NSIS or MSI. Basira reads setup files made with Inno Setup itself, and only in `blueprint`. `scan` unpacks nothing; `blueprint` does, into a temporary folder.
 - `rea_managed`: `framework`, `references`, `resources`, `screens` and `types` of a .NET program.
 - `floss`: `stack_strings`, `tight_strings` and `decoded_strings`, as FLOSS wrote them.
 - `kuna`: `mode`, `file_size`, `functions` (`name`, `address`, `size`) and `entry_point` with the decompiled `code`.
@@ -262,9 +261,11 @@ Each entry in `programs` has `path`, `size`, `description`, `sha256`, `score`, `
 | `stack` | What the app is built on, each with `name` and `why` |
 | `libraries` | Each with `name`, `version`, `license`, `kind` and `place`. Kind "Part of Windows" marks Windows's own DLLs |
 | `project` | As in a folder report, for source code |
-| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints`, `formats`, `programs`, `routes` (web addresses it answers), `tables` (in its database), `variables` (settings from the environment), `options` (for its command line, with their meaning when it is known), `commands` (what can be typed after its name), `names` (telling file and folder names), `modules` (what its makers call the parts of its own code, for Go, Rust and Flutter programs), `windows` and `menus` (what is on them). Each entry has `name`, `place` and `certainty` |
+| `parts` | `screens`, `services`, `tasks`, `files`, `registry`, `endpoints`, `formats`, `programs`, `routes` (web addresses it answers), `tables` (in its database), `variables` (settings from the environment), `options` (for its command line, with their meaning when it is known), `commands` (what can be typed after its name), `functions` (of a small language that it understands, such as `map(f)`), `names` (telling file and folder names), `modules` (what its makers call the parts of its own code, for Go, Rust and Flutter programs), `windows` and `menus` (what is on them). Each entry has `name`, `place` and `certainty` |
 | `features` | Each with `id`, `name`, `about`, `build` (open tools to make your own), `check` (how to see that yours works), `certainty` and `evidence` (`kind`, `what`, `place`, `strong`) |
 | `unknowns` | Sentences about what Basira could not see, such as packed parts or missing tools |
+
+`basira.exe mcp` and Basira Studio also give the prompt as small messages, the same as `build-steps.md`. Each has a `title` and a `text`.
 
 `certainty` is `seen` (a direct clue) or `guessed` (only some text points to it).
 

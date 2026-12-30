@@ -247,6 +247,8 @@ fn two_apps_side_by_side() {
     assert!(result.stack.only_a[0].starts_with("Electron"));
     let update = result.features.iter().find(|f| f.id == "auto_update");
     assert_eq!(update.unwrap().b, None);
+    let mut features = result.features.iter();
+    assert!(features.any(|f| f.a.is_none() && f.b.is_some()));
     let text = markdown::comparison(&result);
     assert!(text.contains("| `ws` | 8.1.0 | 7.0.0 |"), "{text}");
 }
@@ -305,6 +307,21 @@ fn source_code_says_what_a_project_is_and_how_it_is_divided() {
     let list = features::load(None).unwrap();
     let report = scan(&folder);
     check_project(&study(Subject::Folder(&report), &list, false).unwrap());
+}
+
+#[test]
+fn one_script_with_its_notes_is_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("pocket");
+    write(&folder, "README.md", b"# Pocket\n\nKeeps short notes.\n");
+    let text = b"import sqlite3\n\ndef open_notes():\n    return sqlite3.connect('notes.db')\n";
+    write(&folder, "pocket.py", text);
+    let list = features::load(None).unwrap();
+    let report = scan(&folder);
+    let study = study(Subject::Folder(&report), &list, false).unwrap();
+    assert!(study.project.is_some());
+    let database = study.features.iter().find(|f| f.id == "local_database");
+    assert!(database.is_some_and(|f| f.evidence.iter().any(|e| e.strong)));
 }
 
 #[test]
@@ -378,4 +395,42 @@ fn screens_in_a_second_archive_count() {
     assert!(!super::has_other_screens(&names(&one)));
     let two = ["resources/app.asar", "resources/webview.asar"];
     assert!(super::has_other_screens(&names(&two)));
+}
+
+#[test]
+fn building_goes_in_small_steps_without_names_or_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = electron_app(&dir.path().join("Notes"));
+    let list = features::load(None).unwrap();
+    let mut study = study(Subject::Folder(&report), &list, false).unwrap();
+    study.facts.names = vec!["Quillby".into()];
+    let key = ["gh", "p_", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].concat();
+    study.parts.commands = vec![
+        Part::seen("pack: Packs a Quillby folder", "a"),
+        Part::seen("bare", "a"),
+        Part::seen("help: Shows this", "a"),
+    ];
+    study.parts.options = vec![Part::seen(&format!("--token: Such as {key}"), "a")];
+    study.features.last_mut().unwrap().certainty = Certainty::Guessed;
+    let guess = study.features.last().unwrap().name.clone();
+
+    let steps = steps::steps(&study, "It keeps notes");
+    let titles: Vec<_> = steps.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(titles[..2], ["Explain and plan", "Build only the main job"]);
+    assert!(titles.contains(&"Add: Auto-update"), "{titles:?}");
+    assert!(titles.contains(&"Add the command pack"), "{titles:?}");
+    assert!(
+        !titles
+            .iter()
+            .any(|t| t.contains("help") || t.contains("bare"))
+    );
+    assert!(!titles.contains(&&*format!("Add: {guess}")), "{titles:?}");
+    assert_eq!(titles.last(), Some(&"Write the tests"));
+    assert!(steps[0].text.contains("It keeps notes"));
+
+    let text = steps::markdown(&study, "It keeps notes");
+    assert!(!text.contains("Quillby folder"));
+    assert!(!text.contains(&key));
+    assert_eq!(text.matches("\n# Step ").count(), steps.len());
+    assert!(!markdown::blueprint(&study, "").contains(&key));
 }

@@ -31,11 +31,11 @@ key = ''
 enabled = false
 key = ''
 
-# The "Ask Helper" button in Basira Studio. It sends a short text about a case,
+# "Ask your own AI" in Basira Studio. It sends a short text about a case,
 # which you see first, and never a file.
 [helper]
 enabled = false
-# Where your Helper takes questions. Basira sends it {"message": "..."}.
+# Where your own AI helper takes questions. Basira sends it {"message": "..."}.
 # Empty means that Ollama on this computer answers instead.
 url = ''
 ollama_url = 'http://127.0.0.1:11434'

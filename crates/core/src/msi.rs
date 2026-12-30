@@ -294,6 +294,30 @@ mod tests {
         );
     }
 
+    /// With many texts in a package, 3 bytes point to a text.
+    #[test]
+    fn columns_of_large_packages_have_their_own_widths() {
+        let mut pool = vec![0xe4, 4, 0, 0x80];
+        for _ in 0..5 {
+            pool.extend([1, 0, 1, 0]);
+        }
+        let kinds = [0x8d48u16, 0x8900, 0x8104, 0x8502];
+        let mut columns = [1u8, 0, 0].repeat(4);
+        columns.extend((1..=4u16).flat_map(|n| (0x8000 + n).to_le_bytes()));
+        columns.extend((2..=5u8).flat_map(|n| [n, 0, 0]));
+        columns.extend(kinds.iter().flat_map(|k| k.to_le_bytes()));
+        let table = |name: &str| match name {
+            "_StringPool" => Some(pool.clone()),
+            "_StringData" => Some(b"Tabcd".to_vec()),
+            "_Columns" => Some(columns.clone()),
+            _ => None,
+        };
+        let database = Database::new(&table).unwrap();
+        let own = |name: &str, width| ("T".to_owned(), name.to_owned(), width);
+        let expected = [own("a", 3), own("b", 2), own("c", 4), own("d", 2)];
+        assert_eq!(database.columns, expected);
+    }
+
     #[test]
     fn damaged_tables_are_no_problem() {
         let tables = package();

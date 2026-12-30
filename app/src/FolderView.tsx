@@ -9,6 +9,7 @@ export function FolderView(props: { report: FolderReport; busy: boolean; deep: b
   const managed = report.tools.find((t) => t.tool === 'rea_managed')
   return (
     <Tabs
+      start={props.compareWith ? 'Compare' : undefined}
       tabs={[
         { name: 'Folder map', body: () => <Map report={report} /> },
         { name: 'Programs', body: () => <Programs programs={report.programs} /> },
@@ -43,7 +44,8 @@ function SourceCode({ project }: { project: Project }) {
         {project.languages
           .slice(0, 6)
           .map((l) => `${l.name} (${count(l.lines, 'line')})`)
-          .join(', ') || 'No code was found.'}{' '}
+          .join(', ') || 'No code was found'}
+        .{' '}
         {project.license
           ? `Licence: ${clean(project.license)}.`
           : 'Basira found no licence, so ask its makers before you reuse any of it.'}
@@ -182,6 +184,12 @@ function Names(props: { title: string; text: string; programs: Program[] }) {
 
 function Programs({ programs }: { programs: Program[] }) {
   const [limit, setLimit] = useState(100)
+  if (programs.length === 0)
+    return (
+      <section>
+        <p>There are no programs in this folder, so nothing has a score.</p>
+      </section>
+    )
   return (
     <section>
       <p className="quiet">

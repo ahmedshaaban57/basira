@@ -37,6 +37,8 @@ enum Kind {
     Ar,
     /// Everything else that 7-Zip can open.
     Seven,
+    /// A setup file made with Inno Setup.
+    Inno,
 }
 
 /// What a package with this start is called.
@@ -50,6 +52,7 @@ pub fn describe(name: &str, data: &[u8]) -> Option<&'static str> {
         Kind::Gzip if matches!(&*ending, "tgz" | "gz") => "Compressed archive (tar.gz)",
         Kind::Gzip => "Compressed file (gzip)",
         Kind::Ar => "Linux package (DEB)",
+        Kind::Inno => return None,
         Kind::Seven => match () {
             _ if data.starts_with(b"\xed\xab\xee\xdb") => "Linux package (RPM)",
             _ if is_app_image(data) => "Linux app (AppImage)",
@@ -121,7 +124,9 @@ fn is_package(report: &Report) -> bool {
         _ if is_document.contains(&&*ending) => false,
         Format::Zip | Format::Msi => true,
         Format::Other | Format::Elf => true,
-        Format::Pe32 | Format::Pe32Plus => i.installer.as_deref() == Some("NSIS"),
+        Format::Pe32 | Format::Pe32Plus => {
+            matches!(i.installer.as_deref(), Some("NSIS" | "Inno Setup"))
+        }
         _ => false,
     }
 }
@@ -133,13 +138,15 @@ pub fn open(report: &Report, path: &Path) -> (Option<Unpacked>, Vec<String>) {
         return (None, Vec::new());
     }
     let is_setup = report.identity.installer.is_some();
+    let is_inno = report.identity.installer.as_deref() == Some("Inno Setup");
     let kind = match edges(path).ok().and_then(|data| kind(&data)) {
+        _ if is_inno => Kind::Inno,
         _ if is_setup => Kind::Seven,
         Some(kind) => kind,
         None => return (None, Vec::new()),
     };
     // Without other tools, a setup file is studied as the program it is.
-    if is_setup && !report.tools.iter().any(|t: &ToolReport| t.tool == "7zip") {
+    if is_setup && !is_inno && !report.tools.iter().any(|t: &ToolReport| t.tool == "7zip") {
         return (None, Vec::new());
     }
     let Ok(keep) = tempfile::Builder::new().prefix("basira-").tempdir() else {
@@ -251,6 +258,7 @@ impl Job {
                 }
             }
             Kind::Seven => self.seven(path, into)?,
+            Kind::Inno => self.inno(path, into)?,
         }
         let mut start = Vec::new();
         file()?.take(4).read_to_end(&mut start).map_err(text)?;
@@ -432,6 +440,59 @@ impl Job {
                 self.files += 1;
                 self.bytes += entry.metadata().map_or(0, |m| m.len());
             }
+        }
+        Ok(())
+    }
+}
+
+/// Where a file of an Inno Setup package belongs. `{app}` is the app's folder;
+/// the other places, such as `{sys}`, become folders inside it.
+fn inno_place(destination: &str) -> String {
+    let path = destination.replace('\\', "/");
+    let Some((place, rest)) = path.strip_prefix('{').and_then(|p| p.split_once('}')) else {
+        return path;
+    };
+    let rest = rest.trim_start_matches('/');
+    match place {
+        "app" => rest.to_owned(),
+        _ => format!("{place}/{rest}"),
+    }
+}
+
+impl Job {
+    /// Inno Setup keeps its files in a way of its own, which 7-Zip can't read.
+    fn inno(&mut self, path: &Path, into: &Path) -> Result<(), String> {
+        // A damaged file may upset the reader, and then only this step fails.
+        let read = std::panic::AssertUnwindSafe(|| self.inno_files(path, into));
+        std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the setup file is damaged".into()))
+    }
+
+    fn inno_files(&mut self, path: &Path, into: &Path) -> Result<(), String> {
+        let mut setup = inno::Inno::open(path).map_err(text)?;
+        let header = setup.header();
+        if let Some(name) = header.app_name() {
+            self.card = Some(folder::Card {
+                name: name.to_owned(),
+                about: header.app_comments().unwrap_or_default().to_owned(),
+                place: "the setup file's own description".into(),
+            });
+        }
+        let is_helper =
+            |f: &inno::entry::File| f.destination().is_none_or(|d| d.starts_with("{tmp}"));
+        let any = setup.file_entries().iter().any(|f| !is_helper(f));
+        let mut files = setup.streaming_files(|e| !any || !is_helper(e.file()));
+        while let Some(next) = files.next() {
+            let (entry, data) = match next {
+                Ok(next) => next,
+                Err(problem) if self.files == 0 => return Err(text(problem)),
+                // Files are packed together, so the ones after a damaged one are lost too.
+                Err(_) => {
+                    self.left_out += 1 + files.len();
+                    break;
+                }
+            };
+            let name = inno_place(entry.file().destination().unwrap_or_default());
+            self.save(data, &name, into);
         }
         Ok(())
     }
@@ -621,10 +682,7 @@ impl Job {
                 self.left_out += 1;
                 continue;
             };
-            let folder = to
-                .parent()
-                .is_some_and(|p| std::fs::create_dir_all(p).is_ok());
-            if folder && !to.exists() && std::fs::rename(from, &to).is_ok() {
+            if place(from, &to) {
                 self.files += 1;
             } else {
                 self.left_out += 1;
@@ -646,6 +704,14 @@ impl Job {
         let _ = std::fs::remove_dir_all(packed);
         Ok(())
     }
+}
+
+/// Moves a file to its real name, but never over another one.
+fn place(from: &Path, to: &Path) -> bool {
+    let folder = to
+        .parent()
+        .is_some_and(|p| std::fs::create_dir_all(p).is_ok());
+    folder && !to.exists() && std::fs::rename(from, to).is_ok()
 }
 
 fn octal(field: &[u8]) -> Option<u64> {
@@ -764,6 +830,49 @@ pub mod tests {
     }
 
     #[test]
+    fn only_real_packages_are_opened() {
+        let elf = crate::testfiles::elf();
+        let mac = crate::testfiles::mach_o();
+        let zip = b"PK\x03\x04 and so on".as_slice();
+        for (name, data, expected) in [
+            ("a.zip", zip, true),
+            ("a.docx", zip, false),
+            ("a.AppImage", elf.as_slice(), true),
+            ("a.ps1", b"Write-Host hello", false),
+            ("a.txt", b"Only some words.", false),
+            ("a", mac.as_slice(), false),
+        ] {
+            let report = crate::analyze_bytes(name, data, &Options::default());
+            assert_eq!(is_package(&report), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn disk_images_are_known_by_their_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.dmg");
+        let mut data = vec![1; 5000];
+        data.extend(b"koly");
+        data.resize(5512, 0);
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(edges(&path).unwrap().len(), 1024 + 512);
+        assert!(matches!(kind(&edges(&path).unwrap()), Some(Kind::Seven)));
+    }
+
+    #[test]
+    fn a_file_never_takes_the_place_of_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("one"), "1").unwrap();
+        std::fs::write(at("two"), "2").unwrap();
+        assert!(place(&at("one"), &at("app/bin/tool")));
+        assert!(!at("one").exists());
+        assert!(!place(&at("two"), &at("app/bin/tool")));
+        assert_eq!(std::fs::read(at("app/bin/tool")).unwrap(), b"1");
+        assert!(!place(&at("missing"), &at("other")));
+    }
+
+    #[test]
     fn names_cannot_leave_the_folder() {
         for bad in [
             "../x",
@@ -784,6 +893,18 @@ pub mod tests {
         let found = open_bytes("x.tar", &tar(evil)).unwrap();
         assert_eq!(std::fs::read_dir(&found.folder).unwrap().count(), 2);
         assert!(found.notes[0].starts_with("1 item"), "{:?}", found.notes);
+    }
+
+    #[test]
+    fn an_inner_archive_goes_only_when_its_files_came_out() {
+        let bad = tar(&[("../x", b"x")]);
+        let good = tar(&[("x", b"x")]);
+        for (inner, stays) in [(bad, true), (good, false)] {
+            let found = open_bytes("x.tar", &tar(&[("data.tar", &inner), ("a.txt", b"a")]));
+            let folder = found.as_ref().unwrap().folder.clone();
+            assert_eq!(folder.join("data.tar").exists(), stays);
+            assert_eq!(folder.join("data.tar-files/x").exists(), !stays);
+        }
     }
 
     #[test]
@@ -854,6 +975,43 @@ pub mod tests {
         // Damaged packages are no reason to stop.
         for end in 0..package.len() {
             let _ = rpm_header(&package[..end]);
+        }
+    }
+
+    #[test]
+    fn files_of_inno_setup_get_their_place() {
+        for (from, to) in [
+            (r"{app}\bin\notes.exe", "bin/notes.exe"),
+            (r"{sys}\notes.dll", "sys/notes.dll"),
+            ("plain.txt", "plain.txt"),
+            ("{app}", ""),
+        ] {
+            assert_eq!(inno_place(from), to);
+        }
+        assert_eq!(safe(&inno_place(r"{app}\..\..\evil.exe")), None);
+    }
+
+    #[test]
+    fn a_damaged_inno_setup_file_gives_a_sentence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("setup.exe");
+        let mut data = crate::testfiles::Pe {
+            text: b"Inno Setup Setup Data (6.4.0)",
+            overlay: &[0x5a; 4000],
+            ..Default::default()
+        }
+        .build();
+        for size in [data.len(), data.len() - 1500] {
+            data.truncate(size);
+            std::fs::write(&path, &data).unwrap();
+            let report = analyze_file(&path, &Options::default()).unwrap();
+            assert_eq!(report.identity.installer.as_deref(), Some("Inno Setup"));
+            let (files, problems) = open(&report, &path);
+            assert!(files.is_none());
+            assert!(
+                problems[0].starts_with("Basira could not open"),
+                "{problems:?}"
+            );
         }
     }
 }

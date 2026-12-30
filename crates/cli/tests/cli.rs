@@ -280,7 +280,7 @@ fn an_ai_app_can_call_basira() {
     );
     assert_eq!(found["1"]["result"]["resultType"], "complete");
     let tools = found["2"]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 6);
     assert!(
         tools
             .iter()

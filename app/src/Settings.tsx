@@ -192,7 +192,7 @@ export function Settings(props: { onTheme: (theme: Config['theme']) => void }) {
         })}
       </section>
       <section>
-        <h3>Ask Helper</h3>
+        <h3>Ask your own AI</h3>
         <p className="quiet">
           Sends a short text about a case to your own AI helper. You see the text first, and the file is never sent.
         </p>
@@ -202,11 +202,11 @@ export function Settings(props: { onTheme: (theme: Config['theme']) => void }) {
             checked={config.helper.enabled}
             onChange={(e) => setHelper({ enabled: e.target.checked })}
           />
-          Show the Ask Helper button in the Report tab
+          Show "Ask your own AI" in the Report tab
         </label>
         {config.helper.enabled && (
           <>
-            {helper('url', 'Address of Helper. Leave it empty to use Ollama')}
+            {helper('url', 'Address of your own AI helper. Leave it empty to use Ollama')}
             {helper('ollama_url', 'Address of Ollama')}
             {helper('model', 'Model in Ollama')}
           </>
@@ -227,7 +227,8 @@ export function Settings(props: { onTheme: (theme: Config['theme']) => void }) {
                   </th>
                   <td>{toolStatus[t.status]}</td>
                   <td>
-                    {toolPurpose[t.tool]} {t.message !== 'Installed.' && clean(t.message)}
+                    {toolPurpose[t.tool]}{' '}
+                    {clean(t.message.replace(/^(Installed|Not installed)\. ?/, ''))}
                   </td>
                 </tr>
               ))}

@@ -233,6 +233,26 @@ mod tests {
     }
 
     #[test]
+    fn version_numbers_are_not_addresses() {
+        for (text, is) in [
+            ("connect to 192.0.2.7 now", true),
+            ("223.1.2.3", true),
+            ("10.1.2.0", true),
+            ("20.1.2.0", true),
+            ("8.8.8.8", true),
+            // Not addresses of one computer.
+            ("224.1.2.3", false),
+            ("0.1.2.3", false),
+            // Versions.
+            ("6.0.0.0", false),
+            ("5.1.2.0", false),
+            ("Version=1.2.3.4", false),
+        ] {
+            assert_eq!(plausible_ip(text), is, "{text}");
+        }
+    }
+
+    #[test]
     fn both_encodings_with_offsets() {
         let mut data = b"\x01\x02first text\x00\xff".to_vec();
         let wide_at = data.len() as u64;

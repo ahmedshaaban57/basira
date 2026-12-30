@@ -247,7 +247,7 @@ pub(crate) fn is_project(files: &[Entry]) -> bool {
     let depth = |p: &str| p.matches('/').count();
     let mut code = 0;
     let (mut manifest, mut package, mut lock) = (usize::MAX, false, false);
-    let mut programs = false;
+    let (mut programs, mut on_top) = (false, false);
     let has = |wanted: &str| {
         files
             .iter()
@@ -279,6 +279,7 @@ pub(crate) fn is_project(files: &[Entry]) -> bool {
             continue;
         }
         code += usize::from(language(path).is_some());
+        on_top |= depth(path) == 0 && language(path).is_some();
         if is_manifest(&name) {
             manifest = manifest.min(depth(path));
         }
@@ -292,6 +293,8 @@ pub(crate) fn is_project(files: &[Entry]) -> bool {
     code > 0
         && (manifest == 0
             || !programs && (manifest <= 3 || package || code >= 2)
+            // One script with its notes is a small project too.
+            || !programs && on_top && files.len() <= 10
             || package && lock)
 }
 
@@ -535,7 +538,10 @@ pub(crate) fn read_project(files: &[Entry]) -> Option<Project> {
     let mut starts: Vec<(usize, Start)> = Vec::new();
     // With how far each one is from the top. A manifest is more exact than a text.
     let mut licenses: Vec<(usize, String)> = Vec::new();
-    for file in files {
+    // What stands at the top describes the whole project, so it goes first.
+    let mut from_top: Vec<&Entry> = files.iter().collect();
+    from_top.sort_by_key(|f| f.relative.matches('/').count());
+    for file in from_top {
         let path = file.relative.as_str();
         let depth = path.matches('/').count();
         let name = path.rsplit('/').next().unwrap_or(path);
@@ -704,6 +710,17 @@ fn manifest(
             project.license = found.filter(|l| l.len() < 60).map(str::to_owned);
         }
     };
+    if name == "package.json" && depth <= 1 {
+        let package: Value = serde_json::from_str(text).unwrap_or_default();
+        let get = |part: &str, long: std::ops::RangeInclusive<usize>| {
+            let said = package[part].as_str()?.trim();
+            long.contains(&said.chars().count())
+                .then(|| said.to_owned())
+        };
+        project.name = project.name.take().or_else(|| get("name", 2..=60));
+        let about = get("description", 8..=300).map(|a| (a, path.to_owned()));
+        project.about = project.about.take().or(about);
+    }
     if project.name.is_none() && depth <= 1 {
         static NAME: LazyLock<Regex> =
             LazyLock::new(|| pattern(r#"(?m)^\s*(?:"name"|name)\s*[:=]\s*"([^"]{2,60})""#));
@@ -1131,7 +1148,11 @@ pub(crate) fn stack(project: &Project, files: &[Entry]) -> Vec<(String, String)>
         // A few helper scripts aren't what it is built on.
         if l.lines * 20 >= all {
             let share = (l.lines * 100).div_ceil(all.max(1));
-            let why = format!("{} files hold {share}% of its lines of code.", l.files);
+            let files = match l.files {
+                1 => "1 file holds".to_owned(),
+                n => format!("{n} files hold"),
+            };
+            let why = format!("{files} {share}% of its lines of code.");
             add(&l.name, why);
         }
     }
@@ -1147,6 +1168,72 @@ mod tests {
             .into_iter()
             .map(|(name, version, _)| format!("{name} {}", version.unwrap_or_default()))
             .collect()
+    }
+
+    #[test]
+    fn source_code_is_told_from_an_installed_app() {
+        let is = |names: &[&str]| {
+            let entry = |name: &&str| Entry {
+                path: name.into(),
+                relative: (*name).to_owned(),
+                size: 10,
+                online_only: false,
+            };
+            is_project(&names.iter().map(entry).collect::<Vec<_>>())
+        };
+        let many: Vec<String> = (0..10).map(|n| format!("note{n}.txt")).collect();
+        let mut many: Vec<&str> = many.iter().map(String::as_str).collect();
+        for project in [
+            &["Cargo.toml", "src/main.rs", "helper.dll"][..],
+            &["a/b/c/Cargo.toml", "a/b/c/main.rs"],
+            &["deep/in/x.py", "deep/in/y.py"],
+            &["run.py", "notes.txt"],
+            &["package.json", "yarn.lock", "x.js", "tool.exe"],
+        ] {
+            assert!(is(project), "{project:?}");
+        }
+        many[0] = "run.py";
+        assert!(is(&many));
+        many.push("one-more.txt");
+        assert!(!is(&many));
+        for app in [
+            &["readme.txt"][..],
+            &["Cargo.toml"],
+            &["tool.exe", "run.py"],
+            &["tool.exe", "a/x.py", "a/y.py"],
+            &["a/b/c/d/Cargo.toml", "a/b/c/d/main.rs"],
+            &["in/x.py", "a.txt"],
+            &["package.json", "x.js", "tool.exe"],
+            &["node_modules/a/x.js", "node_modules/a/y.js"],
+        ] {
+            assert!(!is(app), "{app:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_is_described_by_its_first_whole_sentence() {
+        let text = "// Counts the lines of every shelf. It is only for its makers.\n";
+        let first = "Counts the lines of every shelf.";
+        assert_eq!(about(text).as_deref(), Some(first));
+        assert_eq!(about("// Copyright 2026 by some people\n"), None);
+        assert_eq!(about("let a = 1;\n"), None);
+    }
+
+    #[test]
+    fn a_browser_extension_is_a_project_only_with_its_package_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |names: &[&str]| {
+            for name in names {
+                let path = dir.path().join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, r#"{"manifest_version": 3}"#).unwrap();
+            }
+            let limits = crate::folder::Limits::default();
+            is_project(&crate::folder::walk(dir.path(), &limits, &mut Vec::new()))
+        };
+        assert!(!read(&["manifest.json", "a.js", "b.js"]));
+        assert!(!read(&["x/y/package.json"]));
+        assert!(read(&["package.json"]));
     }
 
     #[test]
@@ -1233,6 +1320,12 @@ mod tests {
         let python = "#!/usr/bin/env python\n\"\"\"Reads the weather from a station.\"\"\"\nimport x\nclass Station:\n    def read_wind(self): pass\n";
         assert_eq!(names(python, "Python"), ["Station", "read_wind"]);
         assert_eq!(about(python).unwrap(), "Reads the weather from a station.");
+        let long = "'''Reads the weather\nfrom an old station.\n'''\ndef _hidden(): pass\ndef test_it(): pass\ndef shown(): pass\n";
+        assert_eq!(names(long, "Python"), ["shown"]);
+        assert_eq!(
+            about(long).unwrap(),
+            "Reads the weather from an old station."
+        );
         let web = "// Copyright by someone else here\nexport const useNotes = () => 1\nexport default function App() {}\n";
         assert_eq!(names(web, "TypeScript"), ["useNotes", "App"]);
         assert_eq!(about(web), None);

@@ -1,6 +1,7 @@
 //! A whole study in one call, for the command line and for other apps.
 
 use super::compare::{self, Comparison};
+use super::steps::{self, Step};
 use super::{Study, Subject, ask_rea_about_folder, features, markdown, study};
 use crate::folder::{self, FolderReport};
 use crate::scan::{Request, Scan};
@@ -44,12 +45,19 @@ pub struct Blueprint {
     #[serde(flatten)]
     pub study: Study,
     pub prompt: String,
+    /// The same as messages that ask for one small step each.
+    pub steps: Vec<Step>,
 }
 
 impl Blueprint {
     pub fn new(study: Study, about: &str) -> Self {
+        let steps = steps::steps(&study, about);
         let prompt = markdown::prompt(&study, about);
-        Self { study, prompt }
+        Self {
+            study,
+            prompt,
+            steps,
+        }
     }
 }
 

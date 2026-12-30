@@ -1,11 +1,12 @@
 import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type Case, type Config, type Details } from './api'
+import { api, type Case, type Config, type Details, type Example } from './api'
 import { CaseList } from './CaseList'
 import { FileView } from './FileView'
 import { FolderView } from './FolderView'
 import { InputPanel } from './InputPanel'
 import { Settings } from './Settings'
+import { Welcome } from './Welcome'
 import { clean, levels, size } from './words'
 
 function applyTheme(theme: Config['theme']) {
@@ -21,6 +22,8 @@ export function App() {
   const [adding, setAdding] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [version, setVersion] = useState('')
+  /** Two example versions that the Compare tab shows at once. */
+  const [pair, setPair] = useState<string[]>([])
   const problem = useCallback((e: unknown) => setProblems((p) => [...p, String(e)]), [])
 
   const putCase = useCallback((changed: Case) => {
@@ -65,6 +68,7 @@ export function App() {
           setSelected(added.cases[0].id)
           setShowSettings(false)
         }
+        return added.cases.map((c) => c.id)
       } catch (e) {
         problem(e)
       } finally {
@@ -74,6 +78,18 @@ export function App() {
     [problem, putCase],
   )
 
+  const tryExample = async (which: Example) => {
+    try {
+      const ids = await add(await api.example(which))
+      if (which === 'versions' && ids) setPair(ids)
+    } catch (e) {
+      problem(e)
+    }
+  }
+  const goHome = () => {
+    setSelected(null)
+    setShowSettings(false)
+  }
   const open = (c: Case) => {
     putCase(c)
     setSelected(c.id)
@@ -98,6 +114,9 @@ export function App() {
             Settings
           </button>
         </header>
+        <button className="main new" onClick={goHome}>
+          Study something new
+        </button>
         <CaseList
           cases={cases}
           selected={showSettings ? null : selected}
@@ -132,13 +151,10 @@ export function App() {
                 cases={cases}
                 details={details?.case.id === current.id ? details : null}
                 onRescan={rescan}
+                compareWith={pair[0] === current.id ? pair[1] : undefined}
               />
             ) : (
-              <p className="empty">
-                {cases.length
-                  ? 'Pick a case on the left, or drop something new.'
-                  : 'Drop a file to see what it is, what it was made with and what it can do.'}
-              </p>
+              <Welcome busy={adding} onExample={tryExample} />
             )}
           </>
         )}
@@ -152,8 +168,9 @@ function CaseView(props: {
   cases: Case[]
   details: Details | null
   onRescan: (deep: boolean) => void
+  compareWith?: string
 }) {
-  const { current, cases, details, onRescan } = props
+  const { current, cases, details, onRescan, compareWith } = props
   const busy = current.status === 'queued' || current.status === 'running'
   return (
     <>
@@ -166,9 +183,15 @@ function CaseView(props: {
           <p className="quiet path">{clean(current.source)}</p>
         </div>
         {current.level && (
-          <div className={`verdict ${current.level}`} title={levels[current.level].text}>
-            <strong>{current.score}</strong>
-            <span>{levels[current.level].name}</span>
+          <div className={`verdict ${current.level}`}>
+            <span>
+              <strong>{current.score}</strong> of 100
+            </span>
+            <span className="meter" aria-hidden="true">
+              <i style={{ width: `${Math.max(3, current.score ?? 0)}%` }} />
+            </span>
+            <strong className="name">{levels[current.level].name}</strong>
+            <small>{levels[current.level].text}</small>
           </div>
         )}
       </section>
@@ -204,10 +227,10 @@ function CaseView(props: {
         </p>
       )}
       {details?.report && (
-        <FileView report={details.report} busy={busy} deep={current.deep} current={current} cases={cases} />
+        <FileView report={details.report} busy={busy} deep={current.deep} current={current} cases={cases} compareWith={compareWith} />
       )}
       {details?.folder && current.revision > 0 && (
-        <FolderView report={details.folder} busy={busy} deep={current.deep} current={current} cases={cases} />
+        <FolderView report={details.folder} busy={busy} deep={current.deep} current={current} cases={cases} compareWith={compareWith} />
       )}
     </>
   )

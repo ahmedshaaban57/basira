@@ -1,7 +1,7 @@
 //! Writes findings as Markdown that people and AI helpers can read.
 
 use super::compare::{Comparison, Pair, Split};
-use super::{Certainty, Feature, Part, Study, tool_name};
+use super::{Certainty, Feature, Part, Study, secrets, tool_name};
 use crate::folder::FolderReport;
 use crate::project::Project;
 use crate::report::{Level, Report, StringKind};
@@ -14,7 +14,8 @@ pub const MAX_SUMMARY: usize = 2000;
 
 /// Text from a studied file, made harmless: one line, no hidden characters and
 /// nothing that Markdown would act on.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
+    let text = secrets::hide(text);
     let mut out = String::new();
     for c in text.chars().take(300) {
         match c {
@@ -33,7 +34,7 @@ fn plain(text: &str) -> String {
 
 /// The same, shown as code, where Markdown changes nothing.
 fn code(text: &str) -> String {
-    let text: String = text
+    let text: String = secrets::hide(text)
         .chars()
         .take(300)
         .filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}'))
@@ -251,6 +252,13 @@ pub fn folder(report: &FolderReport) -> String {
     );
     for k in &report.kinds {
         line!(out, "| {} | {} | {} |", k.name, k.files, size(k.bytes));
+    }
+    if report.programs.is_empty() {
+        line!(
+            out,
+            "\nThere are no programs in it, so nothing has a score."
+        );
+        return out;
     }
     line!(
         out,
@@ -484,6 +492,7 @@ pub fn blueprint(study: &Study, purpose: &str) -> String {
         ("Web addresses that it answers", &p.routes),
         ("Database tables", &p.tables),
         ("Commands it knows", &p.commands),
+        ("Functions of its own small language", &p.functions),
         ("Options for the command line", &p.options),
         ("Settings from the environment", &p.variables),
     ] {
@@ -530,17 +539,17 @@ pub fn blueprint(study: &Study, purpose: &str) -> String {
 
     line!(
         out,
-        "\n## Prompt for an AI\n\nCopy everything below into your AI helper.\n\n---\n"
+        "\n## Prompt for an AI\n\nCopy everything below into your AI helper. `build-steps.md` holds the same as small messages, one step at a time, which works better with small AI models.\n\n---\n"
     );
     out.push_str(&prompt(study, purpose));
     out
 }
 
 /// Shows a text without the studied app's own name. A new app must not carry it.
-struct Nameless(Option<Regex>);
+pub(super) struct Nameless(Option<Regex>);
 
 impl Nameless {
-    fn new(names: &[String]) -> Self {
+    pub(super) fn new(names: &[String]) -> Self {
         let list: Vec<String> = names
             .iter()
             .map(|name| {
@@ -573,7 +582,7 @@ impl Nameless {
         }
     }
 
-    fn code(&self, text: &str) -> String {
+    pub(super) fn code(&self, text: &str) -> String {
         code(&self.hide(text))
     }
 
@@ -810,7 +819,7 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
             );
         }
         if project.test_files > 0 {
-            line!(out, "- {} files hold tests.", project.test_files);
+            line!(out, "- Files with tests: {}", project.test_files);
         }
     }
 
@@ -850,6 +859,13 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
             }
         }
     }
+    if !p.functions.is_empty() {
+        let names = hidden.names(p.functions.iter().map(|p| p.name.as_str()), 80);
+        line!(
+            out,
+            "\n## The small language it understands\n\nA person writes what they want in a small language of the app's own. Reading and running that language is the main job, so make it work well before any option: one part reads the text into steps, another runs them, and steps can be joined. The app defines these functions in it: {names}. More can be built in without a trace here."
+        );
+    }
     let explained = |list: &[Part], most: usize| -> Vec<String> {
         let parts = list.iter().filter_map(|p| p.name.split_once(": "));
         parts
@@ -861,7 +877,7 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
     if !lines.is_empty() {
         line!(
             out,
-            "\n## Its commands and options, with what they do\n\nFirst make the main job work from start to end without any of them. Then add the useful ones, one at a time, and explain them in your own words. Leave out every one that would do nothing.\n\n{}",
+            "\n## Its commands and options, with what they do\n\nFirst make the main job work from start to end without any of them. When a person types a filter, a pattern or a query, reading it properly is part of the main job. Then add the useful ones, one at a time, and explain them in your own words. Leave out every one that would do nothing.\n\n{}",
             lines.join("\n")
         );
     }

@@ -35,10 +35,24 @@ The tiny starting programs already had 2 of these: one in the first tool and one
 - For terminal tools it lists the commands and options with what each one does, read from the program's own help text and its completion scripts. For the JSON tool that went from no options to 29.
 - It says: main job first, then one feature at a time, never the whole app in one answer, and no option that does nothing.
 
+## The small steps, two more times
+
+The small-steps test ran two more full times, with new answers from the AI. The list now counts 53 features instead of 56. The first run's programs were scored again with that list.
+
+| Run | One sentence | With Basira's prompt |
+|---|---|---|
+| 1 (the one above) | 5 of 53 | 14 of 53 |
+| 2 | 5 of 53 | 16 of 53 |
+| 3 | 6 of 53 | 15 of 53 |
+
+One more run stopped after three tools, because Windows had locked a file. It isn't counted. In runs 2 and 3 the backup tool stayed at 0 of 8 on both sides.
+
+Because small steps work so much better, Basira now also writes its prompt as small messages, one for each step (`build-steps.md`). Those messages came after these runs, and were not measured themselves.
+
 ## How far to trust this
 
-- One small AI and one run of each case. The difference could be smaller or larger on another day.
+- One small AI. The first tables come from one run of each case, the last one from three runs.
 - The feature list describes well-known tools of each kind, and Basira's prompt comes from such a tool. The test shows that Basira passes that knowledge on, not that the apps are better in every way.
 - The scoring was not blind. The script's doubtful answers were checked by hand, which changed three of them: Basira's side went from 15 to 14.
 - The fifth "whole app" case with Basira stopped on an error in Ollama and was not repeated.
-- The last wording of the "one feature at a time" rule was written after the test, because of it. It has not been tested itself.
+- A strong AI needs less help, so the difference would probably be smaller there. That was not measured.

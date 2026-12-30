@@ -9,6 +9,7 @@ pub mod installed;
 pub mod msi;
 pub mod project;
 pub mod report;
+mod resources;
 pub mod scan;
 pub mod score;
 pub mod signature;
@@ -19,6 +20,8 @@ pub mod tools;
 pub mod unpack;
 pub mod yara;
 
+#[cfg(test)]
+mod golden;
 #[cfg(test)]
 mod testfiles;
 
@@ -47,7 +50,7 @@ pub enum Error {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("{0} is not a regular file")]
+    #[error("{0} is not a file. For a folder, use `blueprint` instead of `scan`")]
     NotAFile(PathBuf),
     #[error(transparent)]
     Config(#[from] config::ConfigError),
@@ -66,10 +69,6 @@ pub struct Options {
     pub max_strings: usize,
     /// Folders searched for `.yar` and `.yara` files.
     pub rule_dirs: Vec<PathBuf>,
-    /// Where compiled rules are cached. `None`, the default, turns the cache off:
-    /// a cache of malware rules holds malware text, and Microsoft Defender
-    /// quarantined it as a false alarm.
-    pub cache_dir: Option<PathBuf>,
     /// Rules that are already loaded. Set this when scanning many files.
     pub rules: Option<Arc<RuleSet>>,
     pub yara_timeout: Duration,
@@ -82,16 +81,10 @@ impl Default for Options {
             min_string_len: 5,
             max_strings: 20_000,
             rule_dirs: Vec::new(),
-            cache_dir: None,
             rules: None,
             yara_timeout: Duration::from_secs(60),
         }
     }
-}
-
-/// The usual place for the rule cache, for callers that turn it on.
-pub fn default_cache_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|p| Path::new(&p).join(r"Basira\cache\yara"))
 }
 
 /// Reads a file and describes it.

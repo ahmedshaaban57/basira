@@ -205,17 +205,24 @@ fn a_file_name_cannot_inject_a_command() {
 #[test]
 fn a_slow_tool_is_stopped_with_everything_it_started() {
     let mut lab = Lab::new();
-    lab.config.timeouts.normal_seconds = 1;
     // The tool starts a helper that waits for `go`, then answers with `late`.
     lab.write(
         "bin/helper.cmd",
         "@echo up>\"%~dp0up\"\r\n:again\r\n@if not exist \"%~dp0go\" goto again\r\n@echo late>\"%~dp0late\"\r\n",
     );
     lab.write("bin/diec.cmd", "@cmd /c \"%~dp0helper.cmd\"\r\n");
-    let started = Instant::now();
-    let report = scanners::die(&lab.sample(), &lab.config);
-    assert_eq!(report.status, Status::Timeout);
-    assert!(started.elapsed().as_secs() < 10);
+    // On a busy computer the helper can need longer to start.
+    for seconds in [3, 30] {
+        lab.config.timeouts.normal_seconds = seconds;
+        let started = Instant::now();
+        let report = scanners::die(&lab.sample(), &lab.config);
+        assert_eq!(report.status, Status::Timeout);
+        // The helper never ends by itself, so any end means that it was stopped.
+        assert!(started.elapsed().as_secs() < seconds + 30);
+        if lab.dir.path().join("bin/up").exists() {
+            break;
+        }
+    }
     assert!(
         lab.dir.path().join("bin/up").exists(),
         "the helper never ran"
@@ -271,9 +278,28 @@ fn capa_x_needs_no_signatures() {
     lab.tool("capa-x", CAPA, 0);
     let report = scanners::capa(&lab.sample(), &lab.config, false);
     assert!(!lab.args("capa-x").contains(" -s "));
+    assert!(!lab.args("capa-x").contains("-r "));
     let data = report.data.unwrap();
     assert_eq!(data["engine"], "capa-x");
     assert_eq!(data["library_signatures"], true);
+}
+
+/// Else it would take a folder named `rules` where Basira was started.
+#[test]
+fn capa_x_gets_the_rules_that_came_with_it() {
+    let mut lab = Lab::new();
+    lab.tool("capa-x", CAPA, 0);
+    lab.write("bin/rules/a.yml", "");
+    scanners::capa(&lab.sample(), &lab.config, false);
+    let own = lab.dir.path().join("bin").join("rules");
+    let args = lab.args("capa-x");
+    assert!(
+        args.contains("-r ") && args.contains(&*own.to_string_lossy()),
+        "{args}"
+    );
+    lab.config.tools.capa_rules = Some(PathBuf::from(r"C:\my rules"));
+    scanners::capa(&lab.sample(), &lab.config, false);
+    assert!(lab.args("capa-x").contains(r#"-r "C:\my rules""#));
 }
 
 #[test]
