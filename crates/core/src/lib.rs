@@ -16,8 +16,10 @@ pub mod signature;
 pub mod strings;
 pub mod structure;
 pub mod study;
+mod tlsh;
 pub mod tools;
 pub mod unpack;
+pub mod upx;
 pub mod yara;
 
 #[cfg(test)]
@@ -165,7 +167,10 @@ fn analyze(
     whole_file_digests: Option<hashes::Digests>,
     options: &Options,
 ) -> Report {
-    let ((hashes, entropy), (found_strings, (yara, structure))) = rayon::join(
+    // A program that UPX made smaller is read as it was before.
+    let opened = upx::unpack(data);
+    let inside = opened.as_deref().unwrap_or(data);
+    let ((hashes, entropy), (found_strings, (yara, mut structure))) = rayon::join(
         || {
             rayon::join(
                 || hashes::hash(data, whole_file_digests),
@@ -174,7 +179,7 @@ fn analyze(
         },
         || {
             rayon::join(
-                || strings::extract(data, options.min_string_len, options.max_strings),
+                || strings::extract(inside, options.min_string_len, options.max_strings),
                 || {
                     rayon::join(
                         || yara::scan(name, data, options),
@@ -184,7 +189,16 @@ fn analyze(
             )
         },
     );
-    let identity = identify::identify(name, data, structure.as_ref());
+    let real = opened.as_deref().and_then(structure::parse);
+    if let (Some(shown), Some(real)) = (&mut structure, &real) {
+        shown.libraries = real.libraries.clone();
+        shown.imports = real.imports.clone();
+    }
+    let mut identity = identify::identify(name, data, structure.as_ref());
+    if opened.is_some() {
+        identity.built_with = identify::built_with(inside, real.as_ref());
+        identity.opened = Some("UPX".to_owned());
+    }
     let apk = (identity.format == report::Format::Apk).then(|| apk::peek(data));
 
     Report {

@@ -1,3 +1,4 @@
+// The Node package. It turns the JSON text of the native half into objects.
 'use strict'
 
 const native = require('./native.js')

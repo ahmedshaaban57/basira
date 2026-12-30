@@ -1,3 +1,4 @@
+"""Tests of the Python package."""
 import tempfile
 import unittest
 from pathlib import Path

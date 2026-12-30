@@ -1,3 +1,4 @@
+// The list of installed apps, to pick one without looking for its folder.
 import { useEffect, useState } from 'react'
 import { api, type InstalledApp } from './api'
 import { clean } from './words'

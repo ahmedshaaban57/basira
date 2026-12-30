@@ -18,7 +18,7 @@ is installed, Basira also calls its command line for deeper results.
 | `app` | Basira Studio, the desktop app |
 | `rules` | Notes on YARA rule folders (rules are pointed to, not copied) |
 | `how-to-use` | **Start here:** a guide with pictures, in English and in Egyptian Arabic, also as Word files |
-| `how-we-make` | A study book in Egyptian Arabic: how Basira works and why |
+| `how-we-make` | Two books in Egyptian Arabic, also as Word files: how Basira works and why, and how to build it again from zero, with every code file explained. `mini-basira` is the whole idea in one small file |
 | `docs` | Details: Studio, connecting other apps, the report's layout, tests, competitors |
 | `scripts` | Getting a fresh copy ready, all tests, bugs put in on purpose, the comparison with pefile, making the Word files |
 | `bench`, `samples/benign` | Benchmarks, harmless test files |
@@ -191,12 +191,13 @@ your own key in Settings, and they get a file's SHA-256 only, never the file.
 
 ## Other tests
 
-`scripts\test.ps1` runs all normal tests. Three more take longer:
+`scripts\test.ps1` runs all normal tests. Four more take longer:
 
 | Command | What it does |
 |---|---|
 | `py -3.13 scripts\mutate.py 40` | Puts 40 small bugs into a copy of the engine, one at a time, and shows which ones no test notices |
 | `py -3.13 scripts\compare_pefile.py` | Compares Basira's facts about Windows programs with the well-known pefile library (needs `pip install pefile`) |
+| `py -3.13 scripts\compare_upx.py path\to\upx.exe` | Packs Windows programs with the real UPX and checks that Basira gets the same back |
 | `cargo test --release -p basira-core --test broken_files` | Changes good files at random. Set `BASIRA_FUZZ_SECONDS` to let it run longer |
 
 ## Settings

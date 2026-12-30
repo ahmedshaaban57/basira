@@ -47,6 +47,7 @@ version; a changed or removed field gets a new version number.
 | `is_electron` | true/false | Built with Electron |
 | `is_pyinstaller` | true/false | A Python program packed with PyInstaller |
 | `installer` | text or null | `NSIS`, `Inno Setup` or `MSI` |
+| `opened` | text, or missing | `UPX` when the program was made smaller with it and Basira could undo that. Texts, libraries and imports are then the real ones |
 | `built_with` | list of text | Languages and frameworks whose marks are inside, such as `Go`, `Rust`, `Tauri` or `Qt` |
 
 ## `signature`

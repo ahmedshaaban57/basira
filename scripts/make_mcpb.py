@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = {
     "list_apps": "Lists the installed apps and their folders",
     "study_app": "Explains what an app does and how it is built",
+    "build_steps": "Gives small messages for an AI to build a similar app",
     "scan_file": "Gives the facts about one file",
     "compare_apps": "Puts two apps or versions side by side",
     "find_in_app": "Finds a text inside an app",

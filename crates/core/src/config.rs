@@ -36,6 +36,8 @@ pub struct Config {
     pub theme: Theme,
     pub timeouts: Timeouts,
     pub network: Network,
+    /// Called `jarvis` before the first public version.
+    #[serde(alias = "jarvis")]
     pub helper: Helper,
     pub tools: ToolPaths,
     #[serde(skip)]
@@ -108,12 +110,12 @@ impl std::fmt::Debug for Service {
     }
 }
 
-/// Basira Studio's "Ask Helper" button. Off until the user switches it on.
+/// Basira Studio's "Ask your own AI" part. Off until the user switches it on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Helper {
     pub enabled: bool,
-    /// Where Helper takes questions. Empty means Ollama answers instead.
+    /// Where the user's own helper takes questions. Empty means Ollama answers instead.
     pub url: String,
     pub ollama_url: String,
     pub model: String,
@@ -284,6 +286,12 @@ mod tests {
         assert_eq!(Config::load_from(&path).unwrap(), config);
         let old = path.with_file_name("basira.toml.bak");
         assert_eq!(Config::load_from(&old).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn a_settings_file_from_before_still_opens() {
+        let config: Config = toml::from_str("[jarvis]\nenabled = true").unwrap();
+        assert!(config.helper.enabled);
     }
 
     #[test]

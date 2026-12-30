@@ -1,3 +1,4 @@
+// What people see before the first case: what Basira does, and ready examples.
 import type { Example } from './api'
 
 const examples: { id: Example; title: string; text: string; button: string }[] = [

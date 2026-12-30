@@ -1,3 +1,4 @@
+// One folder: what an installed app or a project is made of.
 import { useState } from 'react'
 import type { FolderReport, Program, Project } from './api'
 import { type StudyProps, studyTabs } from './Study'

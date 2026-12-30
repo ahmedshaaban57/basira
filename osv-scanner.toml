@@ -1,0 +1,4 @@
+# Notes that the scanner finds in Cargo.lock but that don't reach Basira.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "chrono is only an optional part of nt-time and dos-date-time. It is named in Cargo.lock but never built: `cargo tree --workspace --target all -i chrono` finds nothing."

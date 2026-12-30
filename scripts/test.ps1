@@ -17,6 +17,7 @@ Invoke-Step 'App screen tests' { npm.cmd test -w app }
 Invoke-Step 'Rust format check' { cargo fmt --all --check }
 Invoke-Step 'Rust warnings check' { cargo clippy --workspace --all-targets --locked -- -D warnings }
 Invoke-Step 'Rust tests' { cargo test --workspace --locked }
+Invoke-Step 'Small Basira from the book' { cargo test --offline --manifest-path how-we-make\mini-basira\Cargo.toml --target-dir target\mini }
 Invoke-Step 'Node addon build' { npm.cmd run build -w crates/node }
 Invoke-Step 'Node addon tests' { npm.cmd test -w crates/node }
 Invoke-Step 'Python wheel build' {

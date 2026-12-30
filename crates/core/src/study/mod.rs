@@ -512,7 +512,14 @@ fn descriptions(subject: Subject) -> Vec<Part> {
     };
     found
         .into_iter()
-        .filter(|(text, _)| !text.trim().is_empty())
+        .filter(|(text, place)| {
+            // Some makers only write the name of the file here.
+            let file = place.rsplit(['/', '\\']).next().unwrap_or(place);
+            let stem = file.rsplit_once('.').map_or(file, |f| f.0);
+            let text = text.trim().to_lowercase();
+            let is_file = [".dll", ".exe"].iter().any(|end| text.ends_with(end));
+            !text.is_empty() && text != stem.to_lowercase() && !(is_file && !text.contains(' '))
+        })
         .map(|(text, place)| Part::seen(&text, &place))
         .collect()
 }

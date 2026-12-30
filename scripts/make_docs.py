@@ -87,7 +87,7 @@ class Writer:
 
     def run(self, paragraph, text, bold=False, code=False, rtl=False):
         text = text.replace("SHA-256", "SHA\u2011256")  # Never broken over two lines.
-        if self.rtl and not rtl and not text[-1:].isalnum():
+        if self.rtl and not rtl and not (text[:1].isalnum() and text[-1:].isalnum()):
             text = f"\u200e{text}\u200e"  # Keeps the signs in place: C++ and not ++C.
         run = paragraph.add_run(text)
         properties = run._r.get_or_add_rPr()

@@ -635,7 +635,7 @@ pub fn prompt(study: &Study, purpose: &str) -> String {
     if purpose.is_empty() {
         line!(
             out,
-            "I haven't described it. Work it out from the facts below, tell me in one sentence, and let me correct you.\n"
+            "I haven't described it. Work it out from the facts below, tell me in one sentence, and let me correct you. Trust what it says about itself first, then its buttons and menus. Its libraries leave words here too, and those only show how it is built.\n"
         );
     } else {
         line!(out, "In my own words: {}\n", plain(&purpose));

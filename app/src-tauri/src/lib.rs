@@ -327,7 +327,7 @@ struct Texts {
     steps: Vec<basira_core::study::steps::Step>,
     /// Asks an AI for a new app of one's own.
     prompt: String,
-    /// The question for Helper, which the user can change first.
+    /// The question for the user's AI helper, which the user can change first.
     helper: String,
 }
 
@@ -396,8 +396,6 @@ fn settle(store: &Store) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             let root = Store::default_root().ok_or("LOCALAPPDATA is not set")?;
             let store = Store::new(root)?;

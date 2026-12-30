@@ -1,3 +1,4 @@
+// The row of tabs, which also works with the keyboard, and small shared pieces.
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ToolReport } from './api'
 import { clean, toolName, toolStatus } from './words'

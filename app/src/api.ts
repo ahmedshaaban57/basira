@@ -133,6 +133,8 @@ export interface Report {
     is_electron: boolean
     is_pyinstaller: boolean
     installer: string | null
+    /** The packer that Basira undid, such as UPX. */
+    opened?: string
     built_with?: string[]
   }
   /** Missing in reports made before Basira asked Windows. */

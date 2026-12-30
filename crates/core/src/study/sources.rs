@@ -606,7 +606,7 @@ fn read(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     std::fs::File::open(path)?
         .take(max)
         .read_to_end(&mut data)?;
-    Ok(data)
+    Ok(crate::upx::unpack(&data).unwrap_or(data))
 }
 
 fn source<'a>(name: &'a str, kind: Kind, data: &'a [u8]) -> Source<'a> {

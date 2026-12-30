@@ -7,6 +7,7 @@ use super::{Evidence, Library, Part, Parts};
 use crate::report::StringKind;
 use crate::{project, strings, structure};
 use aho_corasick::AhoCorasick;
+use rayon::prelude::*;
 use regex::Regex;
 use regex::bytes::Regex as Bytes;
 use serde_json::Value;
@@ -245,10 +246,7 @@ impl<'a> Finder<'a> {
             Kind::Text => app_texts(source, &mut found),
             Kind::Completion => completion(source, &mut found.parts),
             Kind::Names => found.texts.read_names(source.data),
-            Kind::Program { .. } => {
-                self.text(source, &mut found);
-                self.program(source, &mut found);
-            }
+            Kind::Program { .. } => found = self.program(source),
         }
         found
     }
@@ -303,51 +301,134 @@ impl<'a> Finder<'a> {
         let own_list = own_list(data);
         // The list of file names at the start of an archive is not code.
         let first = source.inner.first().map_or(0, |f| f.1);
-        let mut done = vec![false; self.clues.len()];
-        for hit in self.matcher.find_overlapping_iter(data) {
-            let index = self.patterns[hit.pattern().as_usize()];
-            let clue = &self.clues[index];
-            if done[index] || hit.start() < first || own_list.contains(&hit.start()) {
-                continue;
-            }
-            let whole = |function| is_whole_word(data, hit.start(), hit.end(), function);
-            let (fits, kind, strong) = match (clue.place, source.kind) {
-                (Where::Anywhere, _) => (true, "text", false),
-                (Where::Code, Kind::Web) => (true, "code", true),
-                (Where::Dotnet, Kind::Program { dotnet: true }) => (whole(false), "dotnet", true),
-                (Where::Import, Kind::Program { .. }) => (whole(true), "text", false),
-                (Where::Symbol, Kind::Program { .. } | Kind::Java) => (true, "symbol", true),
-                (Where::Code, Kind::Code(l)) if project::is_web(l) => (true, "code", true),
-                (Where::Dotnet, Kind::Code(l)) if project::is_dotnet(l) => {
-                    (whole(false), "dotnet", true)
+        let look = |(from, piece): &(usize, &[u8])| {
+            let mut done = vec![false; self.clues.len()];
+            let mut evidence = Vec::new();
+            for hit in self.matcher.find_overlapping_iter(*piece) {
+                let index = self.patterns[hit.pattern().as_usize()];
+                let (start, end) = (from + hit.start(), from + hit.end());
+                if done[index] || start < first || own_list.contains(&start) {
+                    continue;
                 }
-                // Python and scripts can call Windows functions too.
-                (Where::Import, Kind::Code(_)) => (whole(true), "import", true),
-                (Where::Symbol, Kind::Code(_)) => (true, "symbol", true),
-                _ => (false, "", false),
-            };
-            // Source code also has remarks for people, which do nothing.
-            if matches!(source.kind, Kind::Code(_)) && is_remark(data, hit.start()) {
-                continue;
+                if let Some(new) = self.judge(source, &self.clues[index], start, end) {
+                    done[index] = true;
+                    evidence.push((index, new));
+                }
             }
-            if !fits {
-                continue;
+            evidence
+        };
+        let pieces = strings::pieces(data, strings::NO_TEXT);
+        let hits: Vec<_> = pieces.par_iter().map(look).collect();
+        // The first place in the file counts.
+        let mut done = vec![false; self.clues.len()];
+        for (index, evidence) in hits.into_iter().flatten() {
+            if !std::mem::replace(&mut done[index], true) {
+                found.evidence.push((self.clues[index].feature, evidence));
             }
-            let place = source.name_at(hit.start());
-            // What a bundled library could do says little about the app.
-            if place.contains("node_modules/") {
-                continue;
-            }
-            done[index] = true;
-            let evidence = Evidence {
-                strong: strong && !source.foreign,
-                ..Evidence::strong(kind, clue.text, &place)
-            };
-            found.evidence.push((clue.feature, evidence));
         }
     }
 
-    fn program(&self, source: &Source, found: &mut Found) {
+    /// Whether a clue at this place says something about the app.
+    fn judge(&self, source: &Source, clue: &Clue, start: usize, end: usize) -> Option<Evidence> {
+        let data = source.data;
+        let whole = |function| is_whole_word(data, start, end, function);
+        let (fits, kind, strong) = match (clue.place, source.kind) {
+            (Where::Anywhere, _) => (true, "text", false),
+            (Where::Code, Kind::Web) => (true, "code", true),
+            (Where::Dotnet, Kind::Program { dotnet: true }) => (whole(false), "dotnet", true),
+            (Where::Import, Kind::Program { .. }) => (whole(true), "text", false),
+            (Where::Symbol, Kind::Program { .. } | Kind::Java) => (true, "symbol", true),
+            (Where::Code, Kind::Code(l)) if project::is_web(l) => (true, "code", true),
+            (Where::Dotnet, Kind::Code(l)) if project::is_dotnet(l) => {
+                (whole(false), "dotnet", true)
+            }
+            // Python and scripts can call Windows functions too.
+            (Where::Import, Kind::Code(_)) => (whole(true), "import", true),
+            (Where::Symbol, Kind::Code(_)) => (true, "symbol", true),
+            _ => (false, "", false),
+        };
+        // Source code also has remarks for people, which do nothing.
+        if matches!(source.kind, Kind::Code(_)) && is_remark(data, start) {
+            return None;
+        }
+        if !fits {
+            return None;
+        }
+        let place = source.name_at(start);
+        // What a bundled library could do says little about the app.
+        if place.contains("node_modules/") {
+            return None;
+        }
+        Some(Evidence {
+            strong: strong && !source.foreign,
+            ..Evidence::strong(kind, clue.text, &place)
+        })
+    }
+
+    /// Reads a program. A large one takes seconds, so its parts are read at the
+    /// same time and put together in this order.
+    fn program(&self, source: &Source) -> Found {
+        let (name, data) = (source.name, source.data);
+        type Job<'a> = Box<dyn Fn(&mut Found) + Sync + 'a>;
+        let mut jobs: Vec<Job> = vec![
+            Box::new(|found| self.text(source, found)),
+            Box::new(|found| self.structure(source, found)),
+            Box::new(|found| compiled_libraries(source, found)),
+        ];
+        let own: [Job; 4] = [
+            Box::new(|found| {
+                let (windows, menus) = super::windows::read(data);
+                for (texts, list) in [
+                    (windows, &mut found.parts.windows),
+                    (menus, &mut found.parts.menus),
+                ] {
+                    texts.iter().for_each(|text| {
+                        let part = Part {
+                            name: text.chars().take(700).collect(),
+                            ..Part::seen("", name)
+                        };
+                        add(list, part);
+                    });
+                }
+            }),
+            Box::new(|found| found.code = own_code(data)),
+            Box::new(|found| {
+                if source.main {
+                    help_text(source, &mut found.parts);
+                    small_language(source, &mut found.parts);
+                }
+            }),
+            Box::new(|found| {
+                let kind = (false, source.main);
+                found.texts.read_as(data, name, kind, &mut HashSet::new());
+            }),
+        ];
+        let texts: Job = Box::new(|found| {
+            for item in &strings::extract(data, 5, 20_000).items {
+                program_text(item.kind, &item.text, name, &mut found.parts);
+            }
+        });
+        if !source.foreign {
+            if !by_others(name) {
+                jobs.extend(own);
+            }
+            jobs.push(texts);
+        }
+        let answers: Vec<Found> = jobs
+            .par_iter()
+            .map(|job| {
+                let mut found = Found::default();
+                job(&mut found);
+                found
+            })
+            .collect();
+        let mut all = Found::default();
+        answers.into_iter().for_each(|found| all.merge(found));
+        all
+    }
+
+    /// What the tables of a program say: borrowed functions and resources.
+    fn structure(&self, source: &Source, found: &mut Found) {
         let (name, data) = (source.name, source.data);
         if let Some(structure) = structure::parse(data) {
             for import in structure.imports.groups.values().flatten() {
@@ -386,37 +467,6 @@ impl<'a> Finder<'a> {
                     add(&mut found.parts.screens, Part::seen(&text, name));
                 }
             }
-        }
-        compiled_libraries(source, found);
-        if source.foreign {
-            return;
-        }
-        if !by_others(name) {
-            let (windows, menus) = super::windows::read(data);
-            for (texts, list) in [
-                (windows, &mut found.parts.windows),
-                (menus, &mut found.parts.menus),
-            ] {
-                texts.iter().for_each(|text| {
-                    let part = Part {
-                        name: text.chars().take(700).collect(),
-                        ..Part::seen("", name)
-                    };
-                    add(list, part);
-                });
-            }
-        }
-        if !by_others(name) && !source.foreign {
-            found.code.extend(own_code(data));
-            if source.main {
-                help_text(source, &mut found.parts);
-                small_language(source, &mut found.parts);
-            }
-            let kind = (false, source.main);
-            found.texts.read_as(data, name, kind, &mut HashSet::new());
-        }
-        for item in &strings::extract(data, 5, 20_000).items {
-            program_text(item.kind, &item.text, name, &mut found.parts);
         }
     }
 }

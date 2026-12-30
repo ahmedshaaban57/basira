@@ -77,6 +77,9 @@ pub struct Identity {
     #[serde(default)]
     pub built_with: Vec<String>,
     pub installer: Option<String>,
+    /// The packer that made the program smaller, when Basira could undo it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

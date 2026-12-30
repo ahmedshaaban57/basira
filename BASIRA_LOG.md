@@ -364,3 +364,29 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **Left out on purpose:** malware detection, a decompiler, a sandbox, a hex view, the link to the other project (kept local), a screen in Arabic (the guides are).
 
 **Tests:** 243 passed, 0 failed, 0 skipped with `scripts\test.ps1` (engine 170 and the short run with broken files, command and MCP 9, Studio 32, screens 20, Node 5, Python 6).
+
+## Smaller, faster, and ready for everyone (2026-12-30)
+
+**Asked for:** Ahmed wanted the two open points fixed (packed apps such as Rufus, four security notes), everything checked again, more speed and less space, unused files deleted, a book for building Basira again from zero, and the project public on GitHub.
+
+**Added**
+- `upx.rs` opens Windows programs that were made smaller with UPX, without running them. It believes the result only when UPX's own checksum fits. Compared with the real UPX 5.3.1 on 48 Windows programs: 43 the same, one differed only in a certificate's text, and UPX refused 4.
+- `tlsh.rs` makes the TLSH fingerprint on all processor cores. The `tlsh2` package now only compares fingerprints, and checks this file in the tests.
+- The prompt says which facts to trust first: the app's own words, then its buttons and menus, and libraries last.
+- `how-we-make/build-from-zero-ar` (with Word file) and `how-we-make/mini-basira`, the whole idea in one small file.
+
+**Faster:** a study reads large files in pieces, on all cores. 12 large apps one after the other: 82 s before, 44 s now. Reports of 36 apps were the same before and after, except for the new sentence in the prompt. Small files take as long as before.
+
+**Smaller:** unused parts of yara-x and two unused Tauri plugins (opener and shell) are gone, and the release is built with `lto = "thin"` and one code unit. basira.exe went from 34.7 to 31.8 MB. `lto = "fat"` took over 15 minutes, so it is not used.
+
+**Security notes:** 5 of 6 left with those parts. The last one, chrono, is only named in `Cargo.lock` and never built (`osv-scanner.toml` says why). The scan of 898 packages finds nothing else.
+
+**The 20 apps with hidden names:** 18 right, 2 half right (Caddy, espanso), none wrong. They are not new to Basira any more, so 15 of 20 stays the fair number.
+
+**Mistakes in this round**
+- pymupdf, used to look at the Word files, brought large packages with it: 101 MB downloaded, where about 20 were expected. Its size should have been checked first.
+- A clean-up script cut 150 lines out of this log. They came back from git before anything was saved.
+
+**For the public version:** the settings part for the local AI is now called `[helper]`, and old settings files still open. The history was rewritten to hold a no-reply address instead of a private one, and without notes that belong to other projects.
+
+**Tests:** 254 passed, 0 failed, 0 skipped (engine 178, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4).

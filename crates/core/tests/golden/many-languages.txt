@@ -1232,7 +1232,7 @@ Rules:
 
 ## What the studied app is for
 
-I haven't described it. Work it out from the facts below, tell me in one sentence, and let me correct you.
+I haven't described it. Work it out from the facts below, tell me in one sentence, and let me correct you. Trust what it says about itself first, then its buttons and menus. Its libraries leave words here too, and those only show how it is built.
 
 - It says about itself: `Tidy Shelf sorts your books and lends them to friends. Finds a book by its cover`
 - It says about itself: `Sorts books on a shelf.`

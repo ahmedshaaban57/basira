@@ -2,9 +2,12 @@
 //! than ordinary programs do, and the sentences that hold those words.
 
 use super::{Part, Topic};
+use crate::strings;
 use aho_corasick::AhoCorasick;
+use rayon::prelude::*;
 use regex::bytes::Regex;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::LazyLock;
 
 const MAX_WORDS: usize = 60_000;
@@ -267,6 +270,37 @@ const BLOCK: usize = 32 * 1024;
 /// Finer parts, for texts in other languages and for licence agreements.
 const PIECE: usize = 4 * 1024;
 
+/// Where a pattern for text fits. Such a pattern never fits on a zero.
+fn places(pattern: &Regex, data: &[u8]) -> Vec<Range<usize>> {
+    let pieces = strings::pieces(data, &[0]);
+    let found: Vec<Vec<Range<usize>>> = pieces
+        .par_iter()
+        .map(|(start, piece)| {
+            let hits = pattern.find_iter(piece);
+            hits.map(|hit| start + hit.start()..start + hit.end())
+                .collect()
+        })
+        .collect();
+    found.concat()
+}
+
+/// How often words stand in each part of this size.
+fn count_in(finder: &AhoCorasick, data: &[u8], size: usize) -> HashMap<usize, u32> {
+    let pieces = strings::pieces(data, &[0]);
+    let found: Vec<Vec<usize>> = pieces
+        .par_iter()
+        .map(|(start, piece)| {
+            let hits = finder.find_iter(*piece);
+            hits.map(|hit| (start + hit.start()) / size).collect()
+        })
+        .collect();
+    let mut counts = HashMap::new();
+    for part in found.into_iter().flatten() {
+        *counts.entry(part).or_default() += 1;
+    }
+    counts
+}
+
 fn finder(words: &[&str]) -> AhoCorasick {
     AhoCorasick::builder()
         .ascii_case_insensitive(true)
@@ -318,13 +352,7 @@ fn skipped_pieces(data: &[u8], place: &str) -> HashSet<usize> {
         .into_iter()
         .flat_map(|b| b * (BLOCK / PIECE)..(b + 1) * (BLOCK / PIECE))
         .collect();
-    let count = |finder: &AhoCorasick| {
-        let mut counts: HashMap<usize, u32> = HashMap::new();
-        for hit in finder.find_iter(data) {
-            *counts.entry(hit.start() / PIECE).or_default() += 1;
-        }
-        counts
-    };
+    let count = |finder: &AhoCorasick| count_in(finder, data, PIECE);
     let foreign = count(&FOREIGN);
     if !foreign.is_empty() {
         let english = count(&ENGLISH);
@@ -354,10 +382,7 @@ fn watched_blocks(data: &[u8], place: &str) -> HashSet<usize> {
     if NAMES.is_match(place) {
         return HashSet::new();
     }
-    let mut counts: HashMap<usize, u32> = HashMap::new();
-    for hit in NAMES.find_iter(data) {
-        *counts.entry(hit.start() / BLOCK).or_default() += 1;
-    }
+    let mut counts = count_in(&NAMES, data, BLOCK);
     counts.retain(|_, count| *count >= 12);
     let mut blocks: HashSet<usize> = counts.into_keys().collect();
     // The standard texts that ask whether ads may follow you, word for word the
@@ -378,10 +403,7 @@ fn watched_blocks(data: &[u8], place: &str) -> HashSet<usize> {
             ])
             .expect("built-in texts are valid")
     });
-    let mut counts: HashMap<usize, u32> = HashMap::new();
-    for hit in CONSENT.find_iter(data) {
-        *counts.entry(hit.start() / BLOCK).or_default() += 1;
-    }
+    let counts = count_in(&CONSENT, data, BLOCK);
     blocks.extend(counts.into_iter().filter(|c| c.1 >= 4).map(|c| c.0));
     blocks
 }
@@ -421,20 +443,20 @@ fn orders(data: &[u8], place: &str, skipped: &HashSet<usize>) -> Vec<(usize, Vec
         .expect("built-in pattern is valid")
     });
     let mut seen = HashSet::new();
-    let found: Vec<(usize, &str)> = ORDER
-        .find_iter(data)
+    let mut found: Vec<(usize, &str)> = places(&ORDER, data)
+        .into_par_iter()
         .filter(|hit| {
-            let before = hit.start().checked_sub(1).map(|i| data[i]);
+            let before = hit.start.checked_sub(1).map(|i| data[i]);
             before.is_none_or(|b| b != b' ' && !b.is_ascii_uppercase())
-                && !skipped.contains(&(hit.start() / PIECE))
-                && !is_cut(data, hit.end())
+                && !skipped.contains(&(hit.start / PIECE))
+                && !is_cut(data, hit.end)
         })
-        .filter_map(|hit| Some((hit.start(), std::str::from_utf8(hit.as_bytes()).ok()?)))
+        .filter_map(|hit| Some((hit.start, std::str::from_utf8(&data[hit]).ok()?)))
         .filter(|(_, text)| {
             text.len() <= 90 && is_telling(text) && !is_from_a_library(&words(text))
         })
-        .filter(|(_, text)| seen.insert(*text))
         .collect();
+    found.retain(|(_, text)| seen.insert(*text));
     // A large app has many such places, each about something else.
     let mut places: Vec<(usize, Vec<Part>)> = Vec::new();
     let mut taken: Vec<std::ops::Range<usize>> = Vec::new();
@@ -463,6 +485,48 @@ fn orders(data: &[u8], place: &str, skipped: &HashSet<usize>) -> Vec<(usize, Vec
         taken.push(best);
     }
     places
+}
+
+/// Three or more words in a row, in the order of the file.
+fn phrases<'a>(data: &'a [u8], skipped: &HashSet<usize>) -> Vec<&'a [u8]> {
+    places(&PHRASE, data)
+        .into_iter()
+        .filter(|p| !skipped.contains(&(p.start / PIECE)) && !is_cut(data, p.end))
+        .map(|p| &data[p])
+        .collect()
+}
+
+/// Whole sentences that say something about the app, in the order of the file.
+fn sentences(data: &[u8], skipped: &HashSet<usize>) -> Vec<String> {
+    static SENTENCE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?-u)[A-Z][A-Za-z'-]*(?:[,;:]? [(]?[A-Za-z0-9][A-Za-z0-9'./%+-]*[)]?){2,26}[.!?:]?",
+        )
+        .expect("built-in pattern is valid")
+    });
+    places(&SENTENCE, data)
+        .into_par_iter()
+        .filter(|hit| {
+            if skipped.contains(&(hit.start / PIECE)) || is_cut(data, hit.end) {
+                return false;
+            }
+            let edge = |b: Option<&u8>| b.is_none_or(|b| !b.is_ascii_alphanumeric());
+            let before = hit.start.checked_sub(1).and_then(|i| data.get(i));
+            let after = data.get(hit.end);
+            let ends = matches!(data[hit.clone()].last(), Some(b'.' | b'!' | b'?' | b':'));
+            // Go keeps all texts in one long row, so only a full stop shows an end.
+            edge(before) && (ends || edge(after) && after != Some(&b' '))
+        })
+        .filter_map(|hit| {
+            let text = String::from_utf8_lossy(&data[hit]).into_owned();
+            let list = words(&text);
+            let tells = is_telling(&text)
+                && is_language(&list)
+                && !is_title(&text)
+                && !is_from_a_library(&list);
+            tells.then_some(text)
+        })
+        .collect()
 }
 
 impl Texts {
@@ -526,12 +590,24 @@ impl Texts {
             is_help,
             is_main,
         };
-        for data in [data, &narrow(data)] {
+        let narrow = narrow(data);
+        let look = |data| {
             let skipped = skipped_pieces(data, place);
-            if !is_help {
-                self.orders.extend(orders(data, place, &skipped));
+            let orders = || match is_help {
+                true => Vec::new(),
+                false => orders(data, place, &skipped),
+            };
+            let texts = || rayon::join(|| phrases(data, &skipped), || sentences(data, &skipped));
+            rayon::join(orders, texts)
+        };
+        // A large program takes seconds here, so all of it runs at once.
+        let (plain, wide) = rayon::join(|| look(data), || look(&narrow));
+        for (orders, (phrases, sentences)) in [plain, wide] {
+            self.orders.extend(orders);
+            self.words(phrases, &home, seen);
+            for text in sentences {
+                self.sentence(text, home.clone());
             }
-            self.plain(data, &home, &skipped, seen);
         }
     }
 
@@ -561,62 +637,25 @@ impl Texts {
         counts.into_iter().for_each(|(word, n)| self.count(word, n));
     }
 
-    fn plain(
-        &mut self,
-        data: &[u8],
-        home: &Home,
-        skipped: &HashSet<usize>,
-        seen: &mut HashSet<Vec<u8>>,
-    ) {
+    /// Counts the words of phrases. The same text again says nothing new.
+    fn words(&mut self, mut phrases: Vec<&[u8]>, home: &Home, seen: &mut HashSet<Vec<u8>>) {
         let by = match (home.is_help, home.is_main) {
             (true, _) => 4,
             (_, true) => 2,
             _ => 1,
         };
-        static SENTENCE: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(
-                r"(?-u)[A-Z][A-Za-z'-]*(?:[,;:]? [(]?[A-Za-z0-9][A-Za-z0-9'./%+-]*[)]?){2,26}[.!?:]?",
-            )
-            .expect("built-in pattern is valid")
-        });
-        for phrase in PHRASE.find_iter(data) {
-            if skipped.contains(&(phrase.start() / PIECE)) || is_cut(data, phrase.end()) {
-                continue;
-            }
-            // The same text again says nothing new.
-            if seen.contains(phrase.as_bytes()) {
-                continue;
-            }
-            seen.insert(phrase.as_bytes().to_vec());
-            let text = String::from_utf8_lossy(phrase.as_bytes());
-            let list = words(&text);
-            if !is_language(&list) || is_title(&text) || is_from_a_library(&list) {
-                continue;
-            }
-            let unique: BTreeSet<String> = list.into_iter().collect();
-            unique.into_iter().for_each(|word| self.count(word, by));
-        }
-        for hit in SENTENCE.find_iter(data) {
-            if skipped.contains(&(hit.start() / PIECE)) || is_cut(data, hit.end()) {
-                continue;
-            }
-            let edge = |b: Option<&u8>| b.is_none_or(|b| !b.is_ascii_alphanumeric());
-            let before = hit.start().checked_sub(1).and_then(|i| data.get(i));
-            let after = data.get(hit.end());
-            let ends = matches!(hit.as_bytes().last(), Some(b'.' | b'!' | b'?' | b':'));
-            // Go keeps all texts in one long row, so only a full stop shows an end.
-            if !(edge(before) && (ends || edge(after) && after != Some(&b' '))) {
-                continue;
-            }
-            let text = String::from_utf8_lossy(hit.as_bytes()).into_owned();
-            let list = words(&text);
-            if is_telling(&text)
-                && is_language(&list)
-                && !is_title(&text)
-                && !is_from_a_library(&list)
-            {
-                self.sentence(text, home.clone());
-            }
+        phrases.retain(|phrase| !seen.contains(*phrase) && seen.insert(phrase.to_vec()));
+        let lists: Vec<BTreeSet<String>> = phrases
+            .par_iter()
+            .filter_map(|phrase| {
+                let text = String::from_utf8_lossy(phrase);
+                let list = words(&text);
+                let tells = is_language(&list) && !is_title(&text) && !is_from_a_library(&list);
+                tells.then(|| list.into_iter().collect())
+            })
+            .collect();
+        for word in lists.into_iter().flatten() {
+            self.count(word, by);
         }
     }
 
@@ -971,6 +1010,12 @@ fn is_telling(text: &str) -> bool {
 
 /// The two-byte text in a program, as plain bytes with a zero between pieces.
 fn narrow(data: &[u8]) -> Vec<u8> {
+    let pieces = strings::pieces(data, strings::NO_TEXT);
+    let texts: Vec<Vec<u8>> = pieces.par_iter().map(|p| narrow_piece(p.1)).collect();
+    texts.concat()
+}
+
+fn narrow_piece(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let good = |i: usize| {
         i + 1 < data.len() && data[i + 1] == 0 && (matches!(data[i], 0x20..=0x7e | b'\n' | b'\t'))

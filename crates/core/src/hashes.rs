@@ -1,9 +1,12 @@
+//! Fingerprints: MD5, SHA-1 and SHA-256 say whether two files are the same, and
+//! TLSH how much they have in common.
+
 use crate::report::Hashes;
 use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
-use tlsh2::{TlshDefault, TlshDefaultBuilder};
+use tlsh2::TlshDefault;
 
 pub struct Digests {
     md5: String,
@@ -51,10 +54,7 @@ pub fn digest_reader(reader: &mut impl Read) -> io::Result<Digests> {
 pub fn hash(data: &[u8], whole_file: Option<Digests>) -> Hashes {
     let (digests, tlsh) = rayon::join(
         || whole_file.unwrap_or_else(|| digest_bytes(data)),
-        || {
-            TlshDefaultBuilder::build_from(data)
-                .map(|t| String::from_utf8_lossy(&t.hash()).into_owned())
-        },
+        || crate::tlsh::fingerprint(data),
     );
     Hashes {
         md5: digests.md5,

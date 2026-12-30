@@ -10,7 +10,7 @@ app/src-tauri/gen/
 __pycache__/
 *.pyd
 basira.local.toml
-other-app/
+rya/
 /capa.local.cmd
 /local-tools
 /prompt-test/the-prompt.md

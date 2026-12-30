@@ -27,6 +27,25 @@ struct Candidate {
     rank: u8,
 }
 
+/// Cuts a large file into pieces that are read at the same time. Each piece ends
+/// after `mark`, which no text contains, so that no text is cut in two.
+pub(crate) fn pieces<'a>(data: &'a [u8], mark: &[u8]) -> Vec<(usize, &'a [u8])> {
+    const SIZE: usize = 4 * 1024 * 1024;
+    let (mut pieces, mut start) = (Vec::new(), 0);
+    while data.len() - start > SIZE
+        && let Some(at) = memchr::memmem::find(&data[start + SIZE..], mark)
+    {
+        let end = start + SIZE + at + mark.len();
+        pieces.push((start, &data[start..end]));
+        start = end;
+    }
+    pieces.push((start, &data[start..]));
+    pieces
+}
+
+/// Ends a text with one or with two bytes for each letter.
+pub(crate) const NO_TEXT: &[u8] = &[0; 3];
+
 fn printable(b: u8) -> bool {
     matches!(b, 0x20..=0x7e | b'\t')
 }
@@ -103,13 +122,29 @@ pub fn extract(data: &[u8], min: usize, max: usize) -> Strings {
             candidates.truncate(keep);
         }
     };
-    spans(data, min.max(1), |span| {
-        out.found += 1;
-        batch.push(span);
-        if batch.len() == BATCH {
-            classify_batch(&mut batch, &mut candidates);
+    // A few pieces at a time, so that memory use stays sensible.
+    for group in pieces(data, NO_TEXT).chunks(8) {
+        let found: Vec<Vec<Span>> = group
+            .par_iter()
+            .map(|(start, piece)| {
+                let mut found = Vec::new();
+                spans(piece, min.max(1), |span| {
+                    found.push(Span {
+                        offset: start + span.offset,
+                        ..span
+                    });
+                });
+                found
+            })
+            .collect();
+        for span in found.into_iter().flatten() {
+            out.found += 1;
+            batch.push(span);
+            if batch.len() == BATCH {
+                classify_batch(&mut batch, &mut candidates);
+            }
         }
-    });
+    }
     classify_batch(&mut batch, &mut candidates);
     candidates.par_sort_unstable_by_key(order);
 

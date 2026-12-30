@@ -1,3 +1,5 @@
+// The whole window: the list of cases on the left and the chosen case on the right.
+// It listens to the Rust side and reads a report again when a scan step ends.
 import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Case, type Config, type Details, type Example } from './api'

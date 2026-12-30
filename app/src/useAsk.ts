@@ -1,3 +1,4 @@
+// Asks the Rust side for something and keeps the answer, the wait and the error.
 import { useEffect, useRef, useState } from 'react'
 
 /** Runs one question at a time and keeps its error. Late answers are dropped. */

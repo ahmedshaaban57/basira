@@ -1,0 +1,9 @@
+[package]
+name = "mini-basira"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# A project of its own, apart from the big one around it.
+[workspace]

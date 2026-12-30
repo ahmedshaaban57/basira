@@ -1,3 +1,4 @@
+// The list of saved cases, with the colour of each score.
 import { useState } from 'react'
 import type { Case } from './api'
 import { clean, levels } from './words'

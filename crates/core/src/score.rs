@@ -383,7 +383,11 @@ fn program_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
     let is_code = |s: &crate::report::Section| {
         s.permissions.ends_with('x') && (!s.name.starts_with("__") || s.name.ends_with(",__text"))
     };
-    if let Some(name) =
+    // What a packer hid is known when Basira could undo it.
+    let hidden = report.identity.opened.is_none();
+    if !hidden {
+        // Nothing to add: the program was read as it was before.
+    } else if let Some(name) =
         section(&|s| is_code(s) && s.file_size >= 1024 && s.entropy > PACKED_ENTROPY)
     {
         add(
@@ -402,7 +406,8 @@ fn program_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
             ),
         );
     }
-    if report.identity.format.is_pe()
+    if hidden
+        && report.identity.format.is_pe()
         && let Some(name) = section(&|s| s.permissions == "rwx")
     {
         add(
@@ -472,7 +477,8 @@ fn program_reasons(report: &Report, add: &mut impl FnMut(&str, u32, String)) {
             format!("It uses {name}, which can check whether someone is studying the program."),
         );
     }
-    if report.identity.format.is_pe()
+    if hidden
+        && report.identity.format.is_pe()
         && !s.is_library
         && !s.is_dotnet
         && s.imports.total <= 5
@@ -596,6 +602,11 @@ pub fn notes(report: &Report) -> Vec<String> {
     if let Some(kind) = &report.identity.installer {
         note(&format!(
             "It is an installer ({kind}). The real program is packed inside it, so this report describes mostly the installer."
+        ));
+    }
+    if let Some(packer) = &report.identity.opened {
+        note(&format!(
+            "It was made smaller with {packer}. Basira undid that without running it, so the texts and borrowed functions are the real ones. YARA rules saw the file as it is."
         ));
     }
     if let Some(s) = &report.structure {

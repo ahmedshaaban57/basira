@@ -1,3 +1,6 @@
+//! Says what kind of file this is and what it was built with. It looks at the
+//! bytes and not at the name.
+
 use crate::report::{Format, Identity, Structure};
 use memchr::memmem;
 use std::sync::LazyLock;
@@ -45,6 +48,7 @@ pub fn identify(name: &str, data: &[u8], structure: Option<&Structure>) -> Ident
         is_pyinstaller: false,
         built_with: Vec::new(),
         installer: None,
+        opened: None,
     };
     let (format, description) = detect(name, data, structure, identity.mime.as_deref());
     identity.format = format;
@@ -120,7 +124,7 @@ fn uses(structure: &Structure, framework: &str) -> bool {
     structure.libraries.iter().any(|l| l.starts_with(&path))
 }
 
-fn built_with(data: &[u8], structure: Option<&Structure>) -> Vec<String> {
+pub fn built_with(data: &[u8], structure: Option<&Structure>) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     if let Some(s) = structure.filter(|s| s.kind == "mach-o") {
         for (framework, name) in [

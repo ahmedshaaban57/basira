@@ -1,3 +1,4 @@
+// Tests of the screen with prepared answers, without the Rust side.
 import { emit } from '@tauri-apps/api/event'
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -472,7 +473,7 @@ test('two cases stand side by side and can be saved', async () => {
   expect(asked('save_comparison')[0].args).toEqual({ a: id, b: folder.id, into: picked })
 })
 
-test('the report tab saves files, and Helper is asked only when switched on', async () => {
+test('the report tab saves files, and the AI helper is asked only when switched on', async () => {
   await openCase(/^tool\.exe/)
   await screen.findByText('It looks odd.')
   expect(screen.getByText(/Windows doesn't trust the one who made it.*Signed by: Someone/)).toBeTruthy()

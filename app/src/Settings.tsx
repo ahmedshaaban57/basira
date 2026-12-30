@@ -1,3 +1,4 @@
+// The Settings page. It changes the same file that the `basira` command reads.
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
 import { api, type Config, type LookupService, type ToolReport } from './api'

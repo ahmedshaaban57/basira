@@ -1,3 +1,4 @@
+// Where people add something: drop it, browse, paste a link or type a name.
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
