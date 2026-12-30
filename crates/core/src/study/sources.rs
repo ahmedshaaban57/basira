@@ -578,6 +578,7 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
     }
     if is_help.contains(&crate::identify::extension(name).as_str())
         && depth <= 5
+        && !ends_with_a_language(name)
         && !others.iter().any(|o| path.contains(o))
     {
         return Some(Kind::Text);
@@ -766,21 +767,29 @@ fn visit_apk(data: &[u8], visit: Visit) {
     }
 }
 
-/// An Electron archive for tests: a list, then the files one after another.
 /// Whether a file such as `readme-german.txt` or `readme.zh-cn.md` is in another
 /// language than English.
 fn is_translated(name: &str) -> bool {
     const LANGUAGES: &str = " arabic basque brazilian bulgarian catalan chinese chinesesimplified \
         chinesetraditional corsican croatian czech danish dutch estonian finnish french galician \
         german greek hebrew hindi hungarian indonesian italian japanese korean latvian lithuanian \
-        norwegian persian polish portuguese romanian russian serbian slovak slovenian spanish \
-        swedish thai turkish ukrainian vietnamese \
+        koreana latam norwegian persian pirate polish portuguese romanian russian schinese serbian \
+        slovak slovenian spanish swedish tchinese thai turkish ukrainian vietnamese \
         ar bg br ca cn cs da de el es et eu fa fi fr gl he hi hr hu id it ja jp ko kr lt lv nl no \
         pl pt ro ru sk sl sr sv th tr tw ua uk vi zh ";
     let mut words = name.split(['.', '-', '_', ' ']).skip(1);
     words.any(|word| !word.is_empty() && LANGUAGES.contains(&format!(" {word} ")))
 }
 
+/// Whether the name of a text file ends with another language: `ui_german.txt`.
+/// Short codes don't count here, because `who_is_it.txt` may well be English.
+fn ends_with_a_language(name: &str) -> bool {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let last = stem.rsplit_once(['-', '_', '.']).map(|(_, last)| last);
+    last.is_some_and(|word| word.len() > 3 && is_translated(&format!("x.{word}")))
+}
+
+/// An Electron archive for tests: a list, then the files one after another.
 #[cfg(test)]
 pub fn build_asar(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut list = serde_json::json!({ "files": {} });
@@ -828,6 +837,21 @@ mod tests {
             "Docs/ReadMe-German.txt",
             "README.zh-CN.md",
             "Examples/Readme.txt",
+        ] {
+            assert_eq!(kind(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn texts_named_after_another_language_are_left_out() {
+        let kind = |path: &str| choose(path, &FolderReport::default(), false);
+        for own in ["public/ui_english.txt", "who_is_it.txt", "polish.txt"] {
+            assert_eq!(kind(own), Some(Kind::Text), "{own}");
+        }
+        for other in [
+            "public/ui_german.txt",
+            "public/ui_pirate.txt",
+            "help-thai.md",
         ] {
             assert_eq!(kind(other), None, "{other}");
         }

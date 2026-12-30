@@ -383,10 +383,12 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 
 **The 20 apps with hidden names:** 18 right, 2 half right (Caddy, espanso), none wrong. They are not new to Basira any more, so 15 of 20 stays the fair number.
 
+**Older apps asked again:** Steam came out as a pirate game. Its folder has `steamui_pirate.txt`, a joke translation, and Basira read it like the English texts. Text files named after another language are left out now. The Store placeholders (Sticky Notes, Sound Recorder) and ChatGPT stay unclear, as before.
+
 **Mistakes in this round**
 - pymupdf, used to look at the Word files, brought large packages with it: 101 MB downloaded, where about 20 were expected. Its size should have been checked first.
 - A clean-up script cut 150 lines out of this log. They came back from git before anything was saved.
 
 **For the public version:** the settings part for the local AI is now called `[helper]`, and old settings files still open. The history was rewritten to hold a no-reply address instead of a private one, and without notes that belong to other projects.
 
-**Tests:** 254 passed, 0 failed, 0 skipped (engine 178, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4).
+**Tests:** 255 passed, 0 failed, 0 skipped (engine 179, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4).
