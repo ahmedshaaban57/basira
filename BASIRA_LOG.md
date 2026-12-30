@@ -392,3 +392,9 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **For the public version:** the settings part for the local AI is now called `[helper]`, and old settings files still open. The history was rewritten to hold a no-reply address instead of a private one, and without notes that belong to other projects.
 
 **Tests:** 255 passed, 0 failed, 0 skipped (engine 179, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4).
+
+**Public:** the project is on GitHub for everyone since 2026-12-30, branch `main`. The installed Studio is built from the same code.
+
+**Sizes at the end:** basira.exe 31.9 MB, Studio 44.8 MB (49.6 before), setup file 11.9 MB, `dist/basira.mcpb` 12.5 MB. The build folder went from 27.5 GB to 0.4 GB. It grows again with every build and may always be deleted, apart from `target\release\basira.exe` and `target\.tauri`.
+
+**Damaged files:** 47,561 files changed at random in 10 minutes, with the UPX programs among the good ones to start from. No crash and no panic.
