@@ -422,3 +422,5 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **Downloaded:** 295 MB, all from GitHub: the 20 apps, two app bundles, FLOSS, Kuna and the copy of Basira. The apps were only read, never run.
 
 **Tests:** 262 passed, 0 failed, 0 skipped (engine 186, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4).
+
+**Damaged files:** 40,854 files changed at random in 8 minutes, starting from packed Python, Costura and app bundle files too. No crash and no panic.

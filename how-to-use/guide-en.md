@@ -77,7 +77,7 @@ Read this first. Every point of the score has a reason in words. You also see wh
 
 ![The Made with tab](pictures/05-made-with.png)
 
-The language, the compiler, and what the file says about itself. **Packed** means that the file is squeezed or locked, so Basira can't see much inside. One kind, UPX, Basira opens by itself.
+The language, the compiler, and what the file says about itself. **Packed** means that the file is squeezed or locked, so Basira can't see much inside. Basira opens some kinds by itself: UPX, PyInstaller, Costura and .NET's one-file format.
 
 ### Structure
 
