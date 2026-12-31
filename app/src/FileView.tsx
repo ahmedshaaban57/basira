@@ -166,7 +166,7 @@ function MadeWith({ report, busy }: { report: Report; busy: boolean }) {
     identity.is_dotnet && '.NET: usually written in C#. Such code is easy to read back.',
     identity.is_pyinstaller && 'PyInstaller: a Python program packed into one file.',
     identity.built_with?.length && `Built with ${identity.built_with.join(', ')}. It left its marks inside.`,
-    identity.opened && `Made smaller with ${identity.opened}. Basira undid that and read what is inside.`,
+    identity.opened && `Packed with ${identity.opened}. Basira undid that and read what is inside.`,
     identity.installer && `An installer made with ${identity.installer}. The real program is packed inside.`,
   ].filter((f): f is string => !!f)
   const info = Object.entries(structure?.version_info ?? {})

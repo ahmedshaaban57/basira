@@ -235,6 +235,9 @@ fn detect_zip(name: &str, data: &[u8]) -> (Format, String) {
         if has("AndroidManifest.xml") {
             return (Format::Apk, "Android app (APK)".into());
         }
+        if has("BundleConfig.pb") {
+            return (Format::Apk, "Android app bundle (AAB)".into());
+        }
         let ending = extension(name);
         let any = |fits: fn(&str) -> bool| archive.file_names().flatten().any(|n| fits(&n));
         let kind = match () {
@@ -247,7 +250,6 @@ fn detect_zip(name: &str, data: &[u8]) -> (Format, String) {
             _ if has("AppxMetadata/AppxBundleManifest.xml") => {
                 Some("Windows app package for several processors (MSIX bundle)")
             }
-            _ if has("BundleConfig.pb") => Some("Android app bundle (AAB)"),
             _ if any(|n| n.starts_with("Payload/") && n.contains(".app/")) => {
                 Some("iPhone or iPad app (IPA)")
             }

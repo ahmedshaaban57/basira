@@ -1,6 +1,7 @@
 //! Basira's first-look engine. It only ever reads files; it never runs them.
 
 pub mod apk;
+pub mod bundle;
 pub mod config;
 pub mod folder;
 pub mod hashes;
@@ -198,6 +199,10 @@ fn analyze(
     if opened.is_some() {
         identity.built_with = identify::built_with(inside, real.as_ref());
         identity.opened = Some("UPX".to_owned());
+    }
+    // Libraries squeezed into a .NET program are not hidden code.
+    if identity.is_dotnet && bundle::costura(name, data).is_some_and(|b| b.holds_something()) {
+        identity.opened = Some("Costura".to_owned());
     }
     let apk = (identity.format == report::Format::Apk).then(|| apk::peek(data));
 

@@ -1,3 +1,9 @@
+android androidx.* Apache-2.0
+android com.jakewharton* Apache-2.0
+android com.squareup.* Apache-2.0
+android io.coil-kt* Apache-2.0
+android io.reactivex.* Apache-2.0
+android org.jetbrains.kotlin* Apache-2.0
 dll 7z LGPL-2.1 and others
 dll _asyncio PSF-2.0
 dll _bcrypt Apache-2.0
@@ -3376,6 +3382,32 @@ npm zustand MIT
 npm zvariant MIT
 npm zvariant_derive MIT
 npm zvariant_utils MIT
+python certifi MPL-2.0
+python charset_normalizer MIT
+python click BSD-3-Clause
+python colorama BSD-3-Clause
+python flask BSD-3-Clause
+python idna BSD-3-Clause
+python jinja2 BSD-3-Clause
+python lxml BSD-3-Clause
+python markdown_it MIT
+python numpy BSD-3-Clause
+python pandas BSD-3-Clause
+python pefile MIT
+python pil MIT-CMU
+python psutil BSD-3-Clause
+python pydantic* MIT
+python pygments BSD-2-Clause
+python pyqt5 GPL-3.0 or paid
+python pyqt6 GPL-3.0 or paid
+python pyside6 LGPL-3.0 or paid
+python requests Apache-2.0
+python rich MIT
+python setuptools MIT
+python tqdm MPL-2.0 and MIT
+python urllib3 MIT
+python yaml MIT
+python yara Apache-2.0
 rust accesskit Apache-2.0
 rust accesskit* MIT OR Apache-2.0
 rust accesskit_unix Apache-2.0

@@ -283,6 +283,35 @@ fn pe_resources(data: &[u8]) -> (Resources, BTreeMap<String, String>) {
     (summary, info)
 }
 
+/// The files that a .NET program keeps inside, each with its size in front.
+pub fn dotnet_resources(data: &[u8]) -> Option<&[u8]> {
+    let mut options = ParseOptions::default().with_parse_mode(ParseMode::Permissive);
+    options.parse_resources = false;
+    options.parse_attribute_certificates = false;
+    options.parse_imports = false;
+    options.parse_tls_data = false;
+    let read = || {
+        let pe = goblin::pe::PE::parse_with_opts(data, &options).ok()?;
+        let header = pe.header.optional_header?.data_directories;
+        let header = *header.get_clr_runtime_header()?;
+        let from = |address: u32| {
+            pe.sections.iter().find_map(|s| {
+                let inside = address.checked_sub(s.virtual_address)?;
+                let at = s.pointer_to_raw_data.checked_add(inside)? as usize;
+                (inside < s.size_of_raw_data).then(|| data.get(at..))?
+            })
+        };
+        let list = from(header.virtual_address)?;
+        let number = |at: usize| {
+            let bytes = list.get(at..at + 4)?.try_into().ok()?;
+            Some(u32::from_le_bytes(bytes))
+        };
+        let (address, size) = (number(24)?, number(28)? as usize);
+        from(address)?.get(..size)
+    };
+    catch_unwind(AssertUnwindSafe(read)).ok().flatten()
+}
+
 fn resource_type(id: u32) -> String {
     let name = match id {
         1 => "cursor",

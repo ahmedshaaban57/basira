@@ -23,7 +23,7 @@
 | Detect It Easy | Knows many more compilers and packers. Basira calls it |
 | capa 10.0 | Knows more abilities of a program, with rules by experts. Basira calls it and explains the answers |
 | YARA-X 1.25 | Equal: Basira has the same engine inside |
-| FLOSS 3.2 | Finds hidden texts. Basira can call it, but that was never tried with the real program |
+| FLOSS 3.2 | Finds hidden texts. Basira calls it in deep mode, tried with the real program on 2026-12-31 |
 | binwalk 3.1 | Finds files inside firmware. Another product |
 | jadx 1.5, ILSpy 11.3 | Give back the source of Android and .NET apps. Behind them on purpose |
 | MobSF 4.7 | Deep checks of phone apps, also while they run. Behind it on purpose |
@@ -47,5 +47,6 @@
 | Messages for one step at a time | Reconstruct, Spec Kit, and Basira's own build test | Yes, `build-steps.md` and the Report tab |
 | Functions that a program borrows only when needed | pefile | Yes |
 | Open programs made smaller with UPX | Detect It Easy names them, UPX itself undoes them | Yes, by itself and without running them. On 43 of 48 Windows programs the result was the same as with UPX, one differed only in the text of a certificate, and UPX refused the other 4 |
+| Open Python and .NET apps that are packed into one file | Special tools for each kind, such as pyinstxtractor | Yes: PyInstaller, .NET's one-file format and Costura. It reads names and texts, not the logic |
 
 Left out: a view of machine code and a hex view (Ghidra and ImHex do that well), a web version (your files would leave your computer), and running programs in a closed box (Basira's promise is that it never runs anything).

@@ -62,7 +62,7 @@ Ghidra, FLOSS, Kuna) and can take many minutes.
 | Tab | What it shows | How to use it |
 |---|---|---|
 | Overview | The score, the reason for every point, whether Windows accepts the signature, and the fingerprints | Read this first. A low score is not proof that a file is safe |
-| Made with | The compiler, packer or installer, and what the file says about itself | Look for "packed": it hides what a file does. Basira opens UPX by itself, others stay closed |
+| Made with | The compiler, packer or installer, and what the file says about itself | Look for "packed": it hides what a file does. Basira opens UPX, PyInstaller, Costura and .NET's one-file format by itself, others stay closed |
 | Structure | The parts of the program and the Windows functions it borrows | Open "Network" or "Other programs" to see what it could do |
 | Strings | Readable text inside the file | Choose "Links" or "Commands", or search |
 | Rules & capabilities | YARA matches and what capa recognised, grouped by ATT&CK | Look up a technique number such as T1012 on attack.mitre.org |
