@@ -8,7 +8,8 @@
 //!
 //! Run it from Basira's folder: cargo run --release -p basira-core --example make_common
 //! With names of files after `--`, it only adds the texts in those files, for an
-//! open library that this computer has no source of.
+//! open library that this computer has no source of. With `--shared` before the
+//! names, it only adds what at least two of those programs have in common.
 
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -119,6 +120,19 @@ fn write(mut rows: Vec<u32>) {
 
 fn main() {
     let more: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if let Some((_, programs)) = more.split_first().filter(|m| m.0.as_os_str() == "--shared") {
+        let mut counts = HashMap::<u32, u8>::new();
+        for program in programs {
+            let rows = read(std::slice::from_ref(program), false);
+            println!("{}: {} rows", program.display(), rows.len());
+            rows.into_iter()
+                .for_each(|row| *counts.entry(row).or_default() += 1);
+        }
+        let old = std::fs::read(LIST).expect("the list is there");
+        let old = old.as_chunks().0.iter().map(|b| u32::from_le_bytes(*b));
+        let shared = counts.into_iter().filter(|(_, n)| *n >= 2).map(|(r, _)| r);
+        return write(old.chain(shared).collect());
+    }
     if !more.is_empty() {
         let old = std::fs::read(LIST).expect("the list is there");
         let old = old.as_chunks().0.iter().map(|b| u32::from_le_bytes(*b));

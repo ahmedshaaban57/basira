@@ -664,7 +664,7 @@ name = "Turns programs back into code"
 about = "It shows readable code for a finished program."
 build = "ICSharpCode.Decompiler for .NET, or Ghidra as a separate program"
 check = "A small program you built yourself comes back with the same methods and logic, and a damaged file gives a clear message."
-libraries = ["icsharpcode.decompiler", "dnlib", "mono.cecil", "capstone", "retdec", "ghidra", "jadx", "zydis"]
+libraries = ["icsharpcode.decompiler", "dnlib", "capstone", "retdec", "ghidra", "jadx", "zydis"]
 strings = ["decompile"]
 
 [[feature]]

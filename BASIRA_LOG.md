@@ -486,4 +486,22 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 - Short descriptions of commands, such as "Finds duplicate files", come first in the list of orders.
 - A new feature, "Right-click menu of Windows". Found in 7-Zip and Notepad++, and rightly not in GitHub CLI or Notepad.
 
-**Not known yet:** whether czkawka and ContextMenuManager are now described rightly. Their files were deleted after the last test, and getting them again is a download. ContextMenuManager's description of itself is only its own name in Chinese, which the prompt hides on purpose.
+**A new fair test, 20 apps Basira had never seen** (315.6 MB with czkawka and ContextMenuManager; the version was fixed before the download). A local AI gets Basira's page without the name and says what the app is. First try: **14 right, 3 half right, 3 wrong**. My test folder held an old list of features, so the same version ran again with the right list: **15 right, 2 half, 3 wrong**. The difference is procs, whose page was the same both times, so that is the AI's own chance. Lower than the 17 of set I: 6 of the 20 are Go programs, and Go was the weak spot.
+
+| App | First try | Why |
+|---|---|---|
+| duf, TinyRDM | wrong | Go keeps all texts in one long row, so the app's own drowned in those of Go and its libraries |
+| gdu | half | the same |
+| Pinta | half | about 100 open libraries spoke louder than the app, and one library alone made it a "decompiler" |
+| procs | half, then right | what it says about itself stood twice without a mark between |
+| freac | wrong | its setup file keeps the program in a format of its own (`PSA`). Left closed: one maker uses it |
+
+**Fixed, for every app**
+- Texts of Go programs are cut apart, as in Rust. Better still, Go keeps a list of all functions with their names, so Basira now takes the texts that the app's own functions use.
+- Libraries such as `libcairo-2.dll` no longer speak for the app.
+- `common.bin` learnt the texts that GitHub CLI, Tailscale and Ollama share, which come from Go itself.
+- Mono.Cecil alone no longer means "turns programs back into code".
+
+**After the fixes** the same 20 give 19 right and 1 wrong (freac). That is not a fair score. czkawka is right, ContextMenuManager still half. Gitleaks, uv, Velociraptor and OSV-Scanner stayed right.
+
+**Tests:** 284 passed, 0 failed (engine 208, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4). One more needs real Petite programs and is only run by hand. Damaged files: 5 minutes, more than 15,000 files changed at random, no crash and no panic. `dist/basira.mcpb` was unpacked and started, and lists its 6 tools.

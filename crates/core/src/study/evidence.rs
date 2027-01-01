@@ -444,7 +444,14 @@ impl<'a> Finder<'a> {
                     None => super::slices::apart(data),
                 };
                 let data = &*data;
-                found.texts.read_as(data, name, kind, &mut HashSet::new());
+                let own = match &clean {
+                    None if !dotnet => super::slices::own_go_texts(source.data),
+                    _ => None,
+                };
+                match own {
+                    Some(own) => found.texts.read_own(&own, data, name, kind),
+                    None => found.texts.read_as(data, name, kind, &mut HashSet::new()),
+                }
             }),
         ];
         let texts: Job = Box::new(|found| {

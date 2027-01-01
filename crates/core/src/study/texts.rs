@@ -53,6 +53,7 @@ fn rows_of(words: &[String]) -> impl Iterator<Item = u32> {
 #[doc(hidden)]
 pub fn rows(data: &[u8]) -> HashSet<u32> {
     let mut found = HashSet::new();
+    let data = &*super::slices::apart(data);
     for data in [data, &narrow(data)] {
         for phrase in PHRASE.find_iter(data) {
             found.extend(rows_of(&words(&String::from_utf8_lossy(phrase.as_bytes()))));
@@ -575,6 +576,14 @@ impl Texts {
     #[cfg(test)]
     pub fn read(&mut self, data: &[u8], place: &str, seen: &mut HashSet<Vec<u8>>) {
         self.read_as(data, place, (false, false), seen);
+    }
+
+    /// Reads a program whose own texts are known. Those tell what it is for. Only
+    /// its buttons are looked for everywhere, since a window can be a web page inside.
+    pub fn read_own(&mut self, own: &[u8], all: &[u8], place: &str, kind: (bool, bool)) {
+        self.read_as(own, place, kind, &mut HashSet::new());
+        let skipped = skipped_pieces(all, place);
+        self.orders.extend(orders(all, place, &skipped));
     }
 
     /// Help and settings are written for people, so they count for more.
