@@ -237,10 +237,7 @@ fn visit(
     visit: &(dyn Fn(sources::Source) + Sync),
 ) -> crate::Result<(Vec<String>, Vec<String>)> {
     let (path, result) = match subject {
-        Subject::File(report, path) => (
-            path,
-            sources::visit_file(path, report, visit).map(|()| Default::default()),
-        ),
+        Subject::File(report, path) => (path, sources::visit_file(path, report, visit)),
         Subject::Folder(report) => (
             Path::new(&report.path),
             sources::visit_folder(report, visit),
@@ -1084,9 +1081,6 @@ fn unknowns(
                 add(format!(
                     "This is an installer ({kind}). The app inside it is packed, so this mostly describes the installer.{seen} Study the installed app's folder instead."
                 ));
-            }
-            if report.identity.is_pyinstaller {
-                add("The Python code inside is packed, so Basira didn't read it.".into());
             }
             for warning in report.apk.iter().flat_map(|a| &a.warnings) {
                 add(warning.clone());

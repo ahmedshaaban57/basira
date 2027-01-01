@@ -238,6 +238,19 @@ impl<'a> Finder<'a> {
                 java_libraries(source, &mut found);
                 app_texts(source, &mut found);
             }
+            Kind::Packages(kind) => {
+                for name in String::from_utf8_lossy(source.data).lines() {
+                    let file = name.rsplit('/').next().unwrap_or(name);
+                    let (name, version) = file.split_once(' ').unwrap_or((file, ""));
+                    found.library(Library {
+                        name: name.to_owned(),
+                        version: (!version.is_empty()).then(|| version.to_owned()),
+                        license: None,
+                        kind: kind.to_owned(),
+                        place: source.name.to_owned(),
+                    });
+                }
+            }
             Kind::Notice => notices(source.data, &mut found.notices),
             Kind::Readme => {
                 found.about.extend(introduction(source));
@@ -391,7 +404,12 @@ impl<'a> Finder<'a> {
                     });
                 }
             }),
-            Box::new(|found| found.code = own_code(data)),
+            Box::new(|found| {
+                found.code = own_code(data);
+                if let Some(text) = said_in_help(data) {
+                    add(&mut found.about, Part::seen(&text, name));
+                }
+            }),
             Box::new(|found| {
                 if source.main {
                     help_text(source, &mut found.parts);
@@ -751,6 +769,8 @@ pub fn usual_license(kind: &str, name: &str) -> Option<&'static str> {
         "npm package" => "npm",
         ".NET package" => "net",
         "Java library" => "java",
+        "Android library" => "android",
+        "Python package" => "python",
         "Library file" => "dll",
         _ => return None,
     };
@@ -980,6 +1000,20 @@ fn completion(source: &Source, parts: &mut Parts) {
             with_meaning(&name, &lossy(&hit[2]), source.name),
         );
     }
+}
+
+/// What a Rust program says about itself in its help. The compiler puts that
+/// sentence between the maker's address and the version, with nothing between.
+fn said_in_help(data: &[u8]) -> Option<String> {
+    static ABOUT: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?-u)[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]+>([A-Z][ -;=?-~]{14,200}?)\d+\.\d+\.\d+",
+        )
+    });
+    let text = lossy(&ABOUT.captures(data)?[1]);
+    let text = text.trim();
+    // Another maker's name can follow the first one.
+    (text.contains(' ') && !text.contains('@')).then(|| text.to_owned())
 }
 
 /// Options from the help that a program prints, and the commands of a Go
@@ -1438,6 +1472,16 @@ pub fn same_library(found: &str, clue: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rust_program_says_what_it_is() {
+        let text = b"tool executableAnn B <ann@example.com>, Joe <joe@example.org>A fast, small terminal clock0.17.0 (94e7c88)";
+        assert_eq!(
+            said_in_help(text).as_deref(),
+            Some("A fast, small terminal clock")
+        );
+        assert_eq!(said_in_help(b"<ann@example.com>, Joe 1.2.3"), None);
+    }
 
     #[test]
     fn commands_and_options_are_read_with_their_meaning() {

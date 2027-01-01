@@ -1,9 +1,11 @@
 //! Finds the parts of an app that are worth reading and hands them out one by
 //! one, so a large app never sits in memory as a whole. Read-only.
 
+use crate::bundle::{self, Bundle, How};
 use crate::folder::{self, FolderReport};
 use crate::project;
 use crate::report::{Format, Report};
+use crate::structure;
 use rayon::prelude::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -18,6 +20,9 @@ const LARGE: u64 = 32 * 1024 * 1024;
 /// Most bytes to unpack from one Android app.
 const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
 
+/// Most bytes of a list of libraries.
+const MAX_LIST: u64 = 16 * 1024 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// A native or .NET program.
@@ -28,6 +33,8 @@ pub enum Kind {
     Data,
     /// Electron's own program, read only to learn its version.
     Runtime,
+    /// Libraries of this kind, one on each line. A version can follow the name.
+    Packages(&'static str),
     /// The unpacked classes of a Java archive.
     Java,
     /// A list of other people's packages with their licences.
@@ -103,18 +110,33 @@ pub fn in_order<T: Send, R>(
 }
 
 /// Visits one file. `path` is where its bytes are, which can have another name.
-pub fn visit_file(path: &Path, report: &Report, visit: Visit) -> std::io::Result<()> {
+pub fn visit_file(
+    path: &Path,
+    report: &Report,
+    visit: Visit,
+) -> std::io::Result<(Vec<String>, Vec<String>)> {
     let data = read(path, MAX_FILE)?;
     let name = report.file.name.as_str();
+    if report.identity.format.is_program() {
+        if let Some(bundle) = bundle::open(name, &data) {
+            return Ok(visit_bundle(name, &data, bundle, true, visit));
+        }
+        if report.identity.is_pyinstaller {
+            visit(source(name, Kind::Program { dotnet: false }, &data));
+            let note = "The Python code inside is packed in a way that Basira doesn't know, so it didn't read it.";
+            return Ok((Vec::new(), vec![note.into()]));
+        }
+    }
+    let data = crate::upx::unpack(&data).unwrap_or(data);
     if report.identity.format == Format::Apk {
         visit_apk(&data, visit);
-        return Ok(());
+        return Ok(Default::default());
     }
     let kind = match crate::identify::extension(name).as_str() {
         "asar" => Kind::Web,
         "jar" => {
             visit_archive(name, &data, Kind::Java, visit);
-            return Ok(());
+            return Ok(Default::default());
         }
         "js" | "mjs" | "cjs" | "html" | "htm" => Kind::Web,
         _ => Kind::Program {
@@ -122,7 +144,76 @@ pub fn visit_file(path: &Path, report: &Report, visit: Visit) -> std::io::Result
         },
     };
     visit(source(name, kind, &data));
-    Ok(())
+    Ok(Default::default())
+}
+
+/// Hands out what a program carries inside. Returns the names of those files,
+/// and a sentence about it.
+fn visit_bundle(
+    name: &str,
+    data: &[u8],
+    bundle: Bundle,
+    main: bool,
+    visit: Visit,
+) -> (Vec<String>, Vec<String>) {
+    let how = bundle.how;
+    let (mut names, mut all, mut inner) = (Vec::new(), Vec::new(), Vec::new());
+    // With the other two, the program around them is not the app's own code.
+    if how == How::Costura {
+        visit(Source {
+            main,
+            ..source(name, Kind::Program { dotnet: true }, data)
+        });
+    }
+    let mut own = 0;
+    for (title, content) in bundle.files {
+        let place = format!("{name}/{title}");
+        let lower = title.to_ascii_lowercase();
+        if how == How::PyInstaller && lower.ends_with(".py") {
+            let start = all.len();
+            all.extend(content);
+            inner.push((title, start, all.len()));
+            own += 1;
+        } else if lower.ends_with(".dll") || lower.ends_with(".exe") {
+            if !content.is_empty() {
+                let dotnet = structure::parse(&content).is_some_and(|s| s.is_dotnet);
+                own += 1;
+                visit(Source {
+                    main,
+                    ..source(&place, Kind::Program { dotnet }, &content)
+                });
+            }
+        } else if lower.ends_with(".json") || lower.ends_with("/metadata") {
+            visit(source(&place, Kind::Data, &content));
+        }
+        names.push(place);
+    }
+    names.extend(inner.iter().map(|f| format!("{name}/{}", f.0)));
+    if !inner.is_empty() {
+        visit(Source {
+            inner,
+            main,
+            ..source(name, Kind::Program { dotnet: false }, &all)
+        });
+    }
+    let others = bundle.packages.len();
+    if others > 0 {
+        let kind = match how {
+            How::PyInstaller => "Python package",
+            _ => "Program library",
+        };
+        let place = format!("{name} (packed inside)");
+        visit(source(
+            &place,
+            Kind::Packages(kind),
+            bundle.packages.join("\n").as_bytes(),
+        ));
+    }
+    let note = format!(
+        "{name} carries other files inside ({}). Basira opened it without running it: {own} part(s) of the app's own code and {others} library(ies) by others.",
+        how.name()
+    );
+    (names, vec![note])
 }
 
 /// Visits the app's own files in a folder. Returns every file name and
@@ -204,6 +295,7 @@ pub fn visit_folder(
         ));
     }
     // A few at a time, because each one is loaded whole.
+    let opened = Mutex::new(BTreeMap::new());
     let groups = chosen.chunks(32).chain(large.chunks(1));
     for (number, group) in groups.enumerate() {
         group
@@ -217,6 +309,18 @@ pub fn visit_folder(
                     });
                 };
                 if let Ok(data) = read(path, MAX_FILE) {
+                    let main = report.logic.iter().any(|l| l.path == *name);
+                    let is_program = matches!(kind, Kind::Program { .. });
+                    if is_program
+                        && !guests.is_foreign(name)
+                        && let Some(bundle) = bundle::open(name, &data)
+                    {
+                        let answer = visit_bundle(name, &data, bundle, main, visit);
+                        let mut opened = opened.lock().unwrap_or_else(|e| e.into_inner());
+                        opened.insert((number, place), answer);
+                        return;
+                    }
+                    let data = crate::upx::unpack(&data).unwrap_or(data);
                     let ending = crate::identify::extension(name);
                     if ending == "apk" {
                         visit_apk(&data, visit);
@@ -240,7 +344,15 @@ pub fn visit_folder(
                 }
             });
     }
-    let packed = packed_names(&files);
+    let mut packed = packed_names(&files);
+    for (inside, note) in opened
+        .into_inner()
+        .unwrap_or_else(|e| e.into_inner())
+        .into_values()
+    {
+        packed.extend(inside);
+        notes.extend(note);
+    }
     let names = files.into_iter().map(|f| f.relative);
     Ok((names.chain(packed).collect(), notes))
 }
@@ -607,7 +719,7 @@ fn read(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     std::fs::File::open(path)?
         .take(max)
         .read_to_end(&mut data)?;
-    Ok(crate::upx::unpack(&data).unwrap_or(data))
+    Ok(data)
 }
 
 fn source<'a>(name: &'a str, kind: Kind, data: &'a [u8]) -> Source<'a> {
@@ -748,12 +860,27 @@ fn visit_apk(data: &[u8], visit: Visit) {
         let Ok(name) = file.name().map(|n| n.into_owned()) else {
             continue;
         };
+        if name.ends_with("libraries/dependencies.pb") {
+            let mut list = Vec::new();
+            if file.take(MAX_LIST).read_to_end(&mut list).is_ok() {
+                let list = crate::apk::bundle_libraries(&list).join("\n");
+                visit(source(
+                    &name,
+                    Kind::Packages("Android library"),
+                    list.as_bytes(),
+                ));
+            }
+            continue;
+        }
+        // In an app bundle all of this is in the folder of the app's main part.
+        let short = name.strip_prefix("base/").unwrap_or(&name);
+        let short = short.strip_prefix("root/").unwrap_or(short);
         let kind = if name.ends_with(".dex") {
             Kind::Program { dotnet: false }
-        } else if name.starts_with("assets/") && (name.ends_with(".js") || name.ends_with(".html"))
+        } else if short.starts_with("assets/") && (name.ends_with(".js") || name.ends_with(".html"))
         {
             Kind::Web
-        } else if name.starts_with("META-INF/") && name.ends_with(".version") {
+        } else if short.starts_with("META-INF/") && name.ends_with(".version") {
             Kind::Data
         } else {
             continue;

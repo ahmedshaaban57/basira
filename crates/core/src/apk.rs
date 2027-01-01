@@ -18,7 +18,13 @@ pub fn peek(data: &[u8]) -> Apk {
             return apk;
         }
     };
+    // An app bundle (AAB) keeps the same things in a folder for each part.
+    let is_bundle = archive.index_for_name("BundleConfig.pb").is_some();
     for name in archive.file_names().flatten() {
+        let name = match name.split_once('/') {
+            Some((_, rest)) if is_bundle => rest.strip_prefix("dex/").unwrap_or(rest).to_owned(),
+            _ => name.into_owned(),
+        };
         let is_dex = name
             .strip_prefix("classes")
             .and_then(|n| n.strip_suffix(".dex"))
@@ -29,14 +35,18 @@ pub fn peek(data: &[u8]) -> Apk {
             && name.ends_with(".so")
             && apk.native_libs.len() < MAX_NAMES
         {
-            apk.native_libs.push(name.into_owned());
+            apk.native_libs.push(name);
         }
     }
     apk.native_libs.sort();
 
     let mut manifest = Vec::new();
+    let place = match is_bundle {
+        true => "base/manifest/AndroidManifest.xml",
+        false => "AndroidManifest.xml",
+    };
     let read = archive
-        .by_name("AndroidManifest.xml")
+        .by_name(place)
         .map_err(|e| e.to_string())
         .and_then(|file| {
             file.take(MAX_MANIFEST)
@@ -46,12 +56,100 @@ pub fn peek(data: &[u8]) -> Apk {
     if let Err(error) = read {
         apk.warnings
             .push(format!("The manifest could not be read: {error}"));
-    } else if read_manifest(&manifest, &mut apk).is_none() {
+    } else if match is_bundle {
+        true => bundle_manifest(&manifest, &mut apk, 0).is_none() || apk.package.is_none(),
+        false => read_manifest(&manifest, &mut apk).is_none(),
+    } {
         apk.warnings.push(
             "The manifest is damaged or in an unknown layout, so details may be missing.".into(),
         );
     }
     apk
+}
+
+/// The fields of one message in Google's protobuf format. Numbers are left out,
+/// because nothing here needs them.
+struct Fields<'a>(&'a [u8]);
+
+impl<'a> Iterator for Fields<'a> {
+    type Item = (u64, &'a [u8]);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let key = self.number()?;
+            let size = match key & 7 {
+                0 => {
+                    self.number()?;
+                    continue;
+                }
+                1 => 8,
+                2 => usize::try_from(self.number()?).ok()?,
+                5 => 4,
+                _ => return None,
+            };
+            let content = self.0.get(..size)?;
+            self.0 = &self.0[size..];
+            if key & 7 == 2 {
+                return Some((key >> 3, content));
+            }
+        }
+    }
+}
+
+impl Fields<'_> {
+    fn number(&mut self) -> Option<u64> {
+        let mut number = 0;
+        for step in 0..10 {
+            let (byte, rest) = self.0.split_first()?;
+            self.0 = rest;
+            number |= u64::from(byte & 0x7f) << (7 * step).min(63);
+            if byte & 0x80 == 0 {
+                return Some(number);
+            }
+        }
+        None
+    }
+}
+
+/// The text of the first field with this number.
+fn field(message: &[u8], number: u64) -> Option<String> {
+    let found = Fields(message).find(|f| f.0 == number)?.1;
+    Some(String::from_utf8_lossy(found).into_owned())
+}
+
+/// An app bundle writes its manifest in Google's protobuf format. The numbers
+/// come from `Resources.proto` of Android's own tools.
+fn bundle_manifest(node: &[u8], apk: &mut Apk, depth: usize) -> Option<()> {
+    if depth > 50 {
+        return None;
+    }
+    let element = Fields(node).find(|f| f.0 == 1)?.1;
+    let tag = field(element, 3)?;
+    let mut attributes = Vec::new();
+    for (number, content) in Fields(element) {
+        if number == 4 {
+            let text = field(content, 3).unwrap_or_default();
+            attributes.push((field(content, 2)?, text));
+        }
+    }
+    note(&tag, &attributes, apk);
+    for (_, child) in Fields(element).filter(|f| f.0 == 5) {
+        // Spaces between the elements have no element inside.
+        bundle_manifest(child, apk, depth + 1);
+    }
+    Some(())
+}
+
+/// The libraries in an app bundle's own list, each as `group:name version`.
+pub fn bundle_libraries(data: &[u8]) -> Vec<String> {
+    let libraries = Fields(data).filter(|f| f.0 == 1);
+    let maven = libraries.filter_map(|(_, library)| {
+        let maven = Fields(library).find(|f| f.0 == 1)?.1;
+        let (group, name) = (field(maven, 1)?, field(maven, 2)?);
+        let version = field(maven, 5).unwrap_or_default();
+        Some(format!("{group}:{name} {version}"))
+    });
+    maven.take(MAX_NAMES).collect()
 }
 
 fn u16_at(data: &[u8], at: usize) -> Option<u16> {
@@ -187,10 +285,16 @@ fn element(body: &[u8], strings: &[String], ids: &[u8], apk: &mut Apk) -> Option
         };
         attributes.push((name, text));
     }
+    note(tag, &attributes, apk);
+    Some(())
+}
+
+/// Keeps what one element of the manifest says.
+fn note<S: AsRef<str>>(tag: &str, attributes: &[(S, String)], apk: &mut Apk) {
     let get = |wanted: &str| {
         attributes
             .iter()
-            .find(|(name, _)| *name == wanted)
+            .find(|(name, _)| name.as_ref() == wanted)
             .map(|(_, text)| text.clone())
     };
     match tag {
@@ -210,7 +314,7 @@ fn element(body: &[u8], strings: &[String], ids: &[u8], apk: &mut Apk) -> Option
                 "service" => &mut apk.services,
                 "receiver" => &mut apk.receivers,
                 "provider" => &mut apk.providers,
-                _ => return Some(()),
+                _ => return,
             };
             if let Some(name) = get("name")
                 && list.len() < MAX_NAMES
@@ -220,7 +324,6 @@ fn element(body: &[u8], strings: &[String], ids: &[u8], apk: &mut Apk) -> Option
             }
         }
     }
-    Some(())
 }
 
 #[cfg(test)]
@@ -392,6 +495,82 @@ pub(crate) mod tests {
             assert_eq!(apk.dex_count, 2);
             assert_eq!(apk.native_libs, ["lib/arm64-v8a/libdemo.so"]);
         }
+    }
+
+    fn pb(number: u8, content: &[u8]) -> Vec<u8> {
+        assert!(content.len() < 1 << 14);
+        let size = [content.len() as u8 | 0x80, (content.len() >> 7) as u8];
+        [&[number << 3 | 2][..], &size, content].concat()
+    }
+
+    fn pb_node(tag: &str, attributes: &[(&str, &str)], children: &[Vec<u8>]) -> Vec<u8> {
+        let mut element = pb(3, tag.as_bytes());
+        for (name, value) in attributes {
+            let both = [pb(2, name.as_bytes()), pb(3, value.as_bytes()), vec![40, 7]].concat();
+            element.extend(pb(4, &both));
+        }
+        children.iter().for_each(|c| element.extend(pb(5, c)));
+        pb(1, &element)
+    }
+
+    #[test]
+    fn app_bundles_are_read_too() {
+        let manifest = pb_node(
+            "manifest",
+            &[("package", "com.example.demo"), ("versionName", "1.2.3")],
+            &[
+                pb(2, b"  "),
+                pb_node(
+                    "uses-permission",
+                    &[("name", "android.permission.CAMERA")],
+                    &[],
+                ),
+                pb_node(
+                    "application",
+                    &[],
+                    &[pb_node("activity", &[("name", ".Main")], &[])],
+                ),
+            ],
+        );
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, content) in [
+            ("BundleConfig.pb", &b""[..]),
+            ("base/manifest/AndroidManifest.xml", &manifest),
+            ("base/dex/classes.dex", b"dex\n035\0"),
+            ("base/lib/arm64-v8a/libdemo.so", b"\x7fELF"),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(content).unwrap();
+        }
+        let data = zip.finish().unwrap().into_inner();
+        let report = crate::analyze_bytes("demo.aab", &data, &crate::Options::default());
+        assert_eq!(report.identity.format, crate::report::Format::Apk);
+        let apk = report.apk.unwrap();
+        assert_eq!(apk.warnings, [""; 0]);
+        assert_eq!(apk.package.as_deref(), Some("com.example.demo"));
+        assert_eq!(apk.version_name.as_deref(), Some("1.2.3"));
+        assert_eq!(apk.permissions, ["android.permission.CAMERA"]);
+        assert_eq!(apk.activities, [".Main"]);
+        assert_eq!(apk.native_libs, ["lib/arm64-v8a/libdemo.so"]);
+        assert_eq!(apk.dex_count, 1);
+        for end in 0..manifest.len() {
+            bundle_manifest(&manifest[..end], &mut Apk::default(), 0);
+        }
+    }
+
+    #[test]
+    fn an_app_bundle_names_its_libraries() {
+        let maven = [
+            pb(1, b"androidx.room"),
+            pb(2, b"room-runtime"),
+            pb(5, b"2.8.4"),
+        ]
+        .concat();
+        let list = pb(1, &pb(1, &maven));
+        assert_eq!(
+            bundle_libraries(&list),
+            ["androidx.room:room-runtime 2.8.4"]
+        );
     }
 
     #[test]

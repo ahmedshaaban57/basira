@@ -326,14 +326,14 @@
       {
         "name": "requests",
         "version": "2.32",
-        "license": null,
+        "license": "usually Apache-2.0",
         "kind": "Python package",
         "place": "labels/pyproject.toml"
       },
       {
         "name": "rich",
         "version": "13",
-        "license": null,
+        "license": "usually MIT",
         "kind": "Python package",
         "place": "labels/pyproject.toml"
       },
@@ -1017,8 +1017,8 @@ Basira ran none of these. Read them before you do.
 |---|---|---|---|
 | `express` | ^4.19.0 | usually MIT | npm package |
 | `github.com/gorilla/mux` | v1.8.0 | usually BSD-3-Clause or BSD-2-Clause | Go module |
-| `requests` | 2.32 | not stated, check it | Python package |
-| `rich` | 13 | not stated, check it | Python package |
+| `requests` | 2.32 | usually Apache-2.0 | Python package |
+| `rich` | 13 | usually MIT | Python package |
 | `rusqlite` | 0.31 | usually MIT | Rust crate |
 | `serde` | 1 | usually MIT OR Apache-2.0 | Rust crate |
 | `Serilog` | 3.1.1 | usually Apache-2.0 | .NET package |
@@ -1145,7 +1145,7 @@ Some of its own texts. They show what it does. Don't reuse the wording.
 - `C#`
 - Languages: Python (17 lines), Rust (15 lines), JavaScript (14 lines), Go (6 lines), C# (3 lines)
 
-Libraries, 8 of 8, with their licences: `express` (usually MIT), `requests` (not stated), `rusqlite` (usually MIT), `ws` (usually MIT), `github.com/gorilla/mux` (usually BSD-3-Clause or BSD-2-Clause), `rich` (not stated), `serde` (usually MIT OR Apache-2.0), `Serilog` (usually Apache-2.0).
+Libraries, 8 of 8, with their licences: `express` (usually MIT), `requests` (usually Apache-2.0), `rusqlite` (usually MIT), `ws` (usually MIT), `github.com/gorilla/mux` (usually BSD-3-Clause or BSD-2-Clause), `rich` (usually MIT), `serde` (usually MIT OR Apache-2.0), `Serilog` (usually Apache-2.0).
 
 ## How its source code is divided
 
@@ -1264,7 +1264,7 @@ Some of its own texts. They show what it does. Don't reuse the wording.
 - `C#`
 - Languages: Python (17 lines), Rust (15 lines), JavaScript (14 lines), Go (6 lines), C# (3 lines)
 
-Libraries, 8 of 8, with their licences: `express` (usually MIT), `requests` (not stated), `rusqlite` (usually MIT), `ws` (usually MIT), `github.com/gorilla/mux` (usually BSD-3-Clause or BSD-2-Clause), `rich` (not stated), `serde` (usually MIT OR Apache-2.0), `Serilog` (usually Apache-2.0).
+Libraries, 8 of 8, with their licences: `express` (usually MIT), `requests` (usually Apache-2.0), `rusqlite` (usually MIT), `ws` (usually MIT), `github.com/gorilla/mux` (usually BSD-3-Clause or BSD-2-Clause), `rich` (usually MIT), `serde` (usually MIT OR Apache-2.0), `Serilog` (usually Apache-2.0).
 
 ## How its source code is divided
 

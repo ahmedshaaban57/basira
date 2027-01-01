@@ -604,7 +604,11 @@ pub fn notes(report: &Report) -> Vec<String> {
             "It is an installer ({kind}). The real program is packed inside it, so this report describes mostly the installer."
         ));
     }
-    if let Some(packer) = &report.identity.opened {
+    if report.identity.opened.as_deref() == Some("Costura") {
+        note(
+            "It keeps its libraries inside itself with Costura. Basira opened them without running anything.",
+        );
+    } else if let Some(packer) = &report.identity.opened {
         note(&format!(
             "It was made smaller with {packer}. Basira undid that without running it, so the texts and borrowed functions are the real ones. YARA rules saw the file as it is."
         ));

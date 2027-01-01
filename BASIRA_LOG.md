@@ -398,3 +398,29 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **Sizes at the end:** basira.exe 31.9 MB, Studio 44.8 MB (49.6 before), setup file 11.9 MB, `dist/basira.mcpb` 12.5 MB. The build folder went from 27.5 GB to 0.4 GB. It grows again with every build and may always be deleted, apart from `target\release\basira.exe` and `target\.tauri`.
 
 **Damaged files:** 47,561 files changed at random in 10 minutes, with the UPX programs among the good ones to start from. No crash and no panic.
+
+## What was not tested yet, and more packed programs (2026-12-31)
+
+**Asked for:** Ahmed wanted the open points done: a build from a fresh GitHub download, a real test of FLOSS, Kuna and an Android App Bundle, a new fair test on unknown apps, and more packed programs opened.
+
+**Fresh copy from GitHub:** `git clone`, `setup.ps1`, the two builds and `test.ps1` all worked, 255 of 255 tests. Rust and npm packages came from this laptop's cache, so their download was not tried again. The first test run stopped because the copy was in Windows' temporary folder and all empty files in it had disappeared; Cargo checks for them. With those files back, everything passed. Lesson: don't keep a copy in the temporary folder.
+
+**Real tools**
+- FLOSS 3.2.0: works through Basira. It found a text that a small test program puts together letter by letter.
+- Kuna 1.1025: works through Basira. 837 functions in `notepad.exe`, and readable code for the first one.
+- Android App Bundles: two real ones (MedTimer, Pocket Casts for cars). Basira opened them as a ZIP file but did not know their manifest, which is in another format than in an APK. Now it reads name, version, permissions, screens and the full list of libraries.
+
+**Added**
+- `bundle.rs` opens PyInstaller apps, .NET apps published as one file, and libraries kept inside with Costura, without running them. Tried on Volatility, FLOSS, OpenTabletDriver and two ASUS programs.
+- Of a Rust program, the sentence with which it introduces itself in its help.
+- Usual licences of common Android and Python packages.
+
+**Which packers matter:** of 18,454 program files on this laptop, 4 use an old packer that Basira can't open (Petite, all sound libraries).
+
+**20 new apps with hidden names,** chosen before they were read: 16 right, 2 half right (AutoHotkey, EverythingToolbar), 2 wrong (Alacritty, simplewall). After the fix for Rust programs Alacritty is right too, but that no longer counts as fair. simplewall comes in a setup file that 7-Zip can't open either. As before, Claude decided which answers count as right.
+
+**Downloaded:** 295 MB, all from GitHub: the 20 apps, two app bundles, FLOSS, Kuna and the copy of Basira. The apps were only read, never run.
+
+**Tests:** 262 passed, 0 failed, 0 skipped (engine 186, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4).
+
+**Damaged files:** 40,854 files changed at random in 8 minutes, starting from packed Python, Costura and app bundle files too. No crash and no panic.

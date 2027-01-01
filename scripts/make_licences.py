@@ -13,6 +13,49 @@ import tomllib
 
 # A name that ends with * stands for everything that starts like that.
 KNOWN = """
+android androidx.* Apache-2.0
+android com.airbnb.android:lottie* Apache-2.0
+android com.github.bumptech.glide:* BSD-2-Clause and Apache-2.0
+android com.google.accompanist:* Apache-2.0
+android com.google.android.gms:* Google's own terms (closed source)
+android com.google.android.material:* Apache-2.0
+android com.google.code.gson:* Apache-2.0
+android com.google.dagger:* Apache-2.0
+android com.google.errorprone:* Apache-2.0
+android com.google.firebase:* Apache-2.0
+android com.google.guava:* Apache-2.0
+android com.jakewharton* Apache-2.0
+android com.squareup.* Apache-2.0
+android io.coil-kt* Apache-2.0
+android io.reactivex.* Apache-2.0
+android org.jetbrains.kotlin* Apache-2.0
+android org.jetbrains:annotations Apache-2.0
+python certifi MPL-2.0
+python charset_normalizer MIT
+python click BSD-3-Clause
+python colorama BSD-3-Clause
+python flask BSD-3-Clause
+python idna BSD-3-Clause
+python jinja2 BSD-3-Clause
+python lxml BSD-3-Clause
+python markdown_it MIT
+python numpy BSD-3-Clause
+python pandas BSD-3-Clause
+python pefile MIT
+python pil MIT-CMU
+python psutil BSD-3-Clause
+python pydantic* MIT
+python pygments BSD-2-Clause
+python pyqt5 GPL-3.0 or paid
+python pyqt6 GPL-3.0 or paid
+python pyside6 LGPL-3.0 or paid
+python requests Apache-2.0
+python rich MIT
+python setuptools MIT
+python tqdm MPL-2.0 and MIT
+python urllib3 MIT
+python yaml MIT
+python yara Apache-2.0
 go golang.org/x/* BSD-3-Clause
 go google.golang.org/protobuf BSD-3-Clause
 go google.golang.org/* Apache-2.0
