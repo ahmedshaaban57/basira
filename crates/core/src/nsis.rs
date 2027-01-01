@@ -5,6 +5,7 @@
 //! each part compressed by itself, and the newer one (2024) with the stream cut
 //! into pieces. What isn't known here, such as NSIS's own bzip2, is left to 7-Zip.
 
+use rayon::prelude::*;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Read;
@@ -12,6 +13,11 @@ use std::io::Read;
 const MARK: &[u8] = b"\xef\xbe\xad\xdeNullsoftInst";
 /// The most that is unpacked in memory.
 const MAX: usize = 768 * 1024 * 1024;
+/// Packed bytes that are opened at the same time.
+const GROUP: usize = 8 * 1024 * 1024;
+const MEMBERS: usize = 16;
+/// The most that one of them may become. Larger ones are opened alone.
+const MAX_MEMBER: usize = 32 * 1024 * 1024;
 const MAX_HEADER: usize = 64 * 1024 * 1024;
 /// The step that writes a file, and the one that chooses the folder.
 const EXTRACT: u32 = 20;
@@ -116,10 +122,23 @@ fn open_at(data: &[u8], start: usize) -> Option<Opened<'_>> {
     })
 }
 
+/// The texts of the setup.
+struct Texts<'a> {
+    table: &'a [u8],
+    /// Two bytes for each letter.
+    wide: bool,
+    /// Version 2 of NSIS has other codes for places.
+    old: bool,
+}
+
 /// A text of the setup. Places such as `$INSTDIR` are codes in it.
-fn text(table: &[u8], wide: bool, index: usize) -> Option<String> {
+fn text(texts: &Texts, index: usize) -> Option<String> {
+    let wide = texts.wide;
     let step = if wide { 2 } else { 1 };
-    let units = table.get(index.checked_mul(step)?..)?.chunks_exact(step);
+    let units = texts
+        .table
+        .get(index.checked_mul(step)?..)?
+        .chunks_exact(step);
     let mut units = units.map(|u| match u {
         [a, b] => u16::from_le_bytes([*a, *b]),
         _ => u16::from(u[0]),
@@ -129,15 +148,24 @@ fn text(table: &[u8], wide: bool, index: usize) -> Option<String> {
         if out.len() > 1024 {
             return None;
         }
-        if !(1..=4).contains(&unit) {
-            out.push(unit);
+        let code = match unit {
+            1..=4 if !texts.old => unit,
+            0xfc..=0xff if texts.old => 0x100 - unit,
+            _ => {
+                out.push(unit);
+                continue;
+            }
+        };
+        // The next letter is only a letter.
+        if code == 4 {
+            out.push(units.next()?);
             continue;
         }
         let (low, high) = match units.next()? {
             code if wide => (code & 0x7f, code >> 8 & 0x7f),
             code => (code & 0x7f, units.next()? & 0x7f),
         };
-        let place = match (unit, low | high << 7) {
+        let place = match (code, low | high << 7) {
             (3, 21) => "$INSTDIR",
             (3, 22) => "$OUTDIR",
             (3, 25) => "$TEMP",
@@ -168,18 +196,21 @@ pub fn open(data: &[u8], mut each: impl FnMut(&str, &[u8])) -> Option<()> {
     }
     let table = header.get(texts..after).or(header.get(texts..))?;
     let wide = table.starts_with(&[0, 0]);
+    let count = |byte: u8| memchr::memchr_iter(byte, table).count();
+    let old = !wide && count(0xfd) > count(3);
+    let all = Texts { table, wide, old };
 
     let mut seen = HashSet::new();
-    let mut total = 0;
+    let mut parts: Vec<(String, bool, &[u8])> = Vec::new();
     let mut folder = String::new();
     for step in header.get(steps..texts)?.chunks_exact(width) {
         let value = |index: usize| number(step, index * 4);
         match value(0)? as u32 {
             FOLDER if value(2)? != 0 => {
-                folder = text(table, wide, value(1)?)?.replace("$OUTDIR", &folder);
+                folder = text(&all, value(1)?)?.replace("$OUTDIR", &folder);
             }
             EXTRACT => {
-                let Some(name) = text(table, wide, value(2)?) else {
+                let Some(name) = text(&all, value(2)?) else {
                     continue;
                 };
                 let name = match name.starts_with('$') || folder.is_empty() {
@@ -192,28 +223,51 @@ pub fn open(data: &[u8], mut each: impl FnMut(&str, &[u8])) -> Option<()> {
                     continue;
                 }
                 let at = value(3)?;
-                let content = if opened.wide {
+                let part = if opened.wide {
                     let size = long(&opened.files, at);
-                    size.and_then(|size| piece(&opened.files, at + 8, size))
-                        .map(Cow::Borrowed)
+                    let part = size.and_then(|size| piece(&opened.files, at + 8, size));
+                    part.map(|part| (false, part))
                 } else {
                     number(&opened.files, at).and_then(|size| {
                         let part = piece(&opened.files, at + 4, size & 0x7fff_ffff)?;
-                        match size >> 31 {
-                            1 => expand(part, MAX).map(Cow::Owned),
-                            _ => Some(Cow::Borrowed(part)),
-                        }
+                        Some((size >> 31 == 1, part))
                     })
                 };
-                if let Some(content) = content {
-                    total += content.len();
-                    if total > 4 * MAX {
-                        break;
-                    }
-                    each(name, &content);
-                }
+                parts.extend(part.map(|(is_packed, part)| (name.to_owned(), is_packed, part)));
             }
             _ => {}
+        }
+    }
+    // Parts that are packed by themselves can be opened side by side. A few at
+    // a time, because each one is in memory as a whole.
+    let (mut group, mut members, mut total) = (0, 0, 0);
+    let groups = parts.chunk_by(|a, b| {
+        group += a.2.len();
+        members += 1;
+        let goes_on = group + b.2.len() <= GROUP && members < MEMBERS;
+        if !goes_on {
+            (group, members) = (0, 0);
+        }
+        goes_on
+    });
+    for group in groups {
+        let limit = if group.len() == 1 { MAX } else { MAX_MEMBER };
+        let unpacked: Vec<Option<Cow<[u8]>>> = group
+            .par_iter()
+            .map(|(_, is_packed, part)| match is_packed {
+                true => expand(part, limit).map(Cow::Owned),
+                false => Some(Cow::Borrowed(*part)),
+            })
+            .collect();
+        for ((name, _, part), content) in group.iter().zip(unpacked) {
+            // A very large one gets its turn alone.
+            let content = content.or_else(|| expand(part, MAX).map(Cow::Owned));
+            let Some(content) = content else { continue };
+            total += content.len();
+            if total > 4 * MAX {
+                return Some(());
+            }
+            each(name, &content);
         }
     }
     (!seen.is_empty()).then_some(())
@@ -232,7 +286,8 @@ mod tests {
     }
 
     /// The same small setup in every layout. `tests/nsis/make.py` made them.
-    const ALL: [(&str, &[u8]); 4] = [
+    const ALL: [(&str, &[u8]); 5] = [
+        ("version 2", include_bytes!("../tests/nsis/old.bin")),
         ("pieces", include_bytes!("../tests/nsis/pieces.bin")),
         ("one stream", include_bytes!("../tests/nsis/stream.bin")),
         ("deflate", include_bytes!("../tests/nsis/deflate.bin")),

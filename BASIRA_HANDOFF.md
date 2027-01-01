@@ -19,10 +19,11 @@
 **How the engine fits together:** `lib.rs` has `analyze_file` (first look). `scan.rs` adds the settings file and the outside tools, and is what the command, Node and Python call. `study/` turns a finished report into an App Blueprint, finds features, compares, and writes the texts and prompts. `study/whole.rs` is the one call behind all doors.
 
 **Open problems**
-- Packed programs: UPX, PyInstaller, .NET's one-file format and Costura are opened. Others (Petite, Themida, Nuitka's one file) stay closed. Of Python apps, Basira reads names and texts, not the logic.
-- With hidden names, Autoruns and Visual Studio Installer are described wrongly. The last fair test: 16 of 20 (2026-12-31). The next one needs apps Basira has never seen, so a download.
+- Packed programs: UPX, Petite, PyInstaller, Nuitka, .NET's one-file format and Costura are opened. Themida, VMProtect, ConfuserEx and the like stay closed: every public tool that opens them runs the program. Basira names the lock. Of Python apps, Basira reads names and texts, not the logic.
+- With hidden names, Autoruns and Visual Studio Installer are described wrongly. czkawka and ContextMenuManager come out half right. The last fair test: 17 of 20 (2027-01-01). The next one needs apps Basira has never seen, so a download.
 - capa-x needs minutes and several GB of memory on very large programs. A normal scan skips it above 10 MB, a deep scan above 25 MB.
-- Never tried with the real thing: capa-rs. `dist/basira.mcpb` was started the way the Claude app does it and all 6 tools answered, but it was not installed there.
+- Never tried with the real thing: capa-rs (capa-x does its job), and VirusTotal with a real key. `dist/basira.mcpb` was started the way the Claude app does it and all 6 tools answered, but it was not installed there.
 - The setup file has no digital signature (costs money).
+- Opening a big setup file waits for Defender, which checks every new file: 5.6 s for one 80 MB library.
 - Saving compiled YARA rules is off, because Defender quarantined them.
 - Two test runs froze once for an unknown reason (see the log).

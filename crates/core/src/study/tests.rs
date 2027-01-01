@@ -347,6 +347,12 @@ fn a_zip_from_github_is_studied_like_the_project_inside() {
     assert_eq!(study.facts.name, "tidybox-main.zip");
     assert!(study.facts.description.starts_with("ZIP archive. Inside:"));
     assert!(study.unknowns.iter().any(|u| u.contains("deleted")));
+
+    // A folder with only this file in it gives the same answer.
+    let folder = scan(dir.path());
+    let same = super::study(Subject::Folder(&folder), &list, false).unwrap();
+    check_project(&same);
+    assert_eq!(same.facts.name, "tidybox-main.zip");
 }
 
 #[test]
@@ -433,4 +439,30 @@ fn building_goes_in_small_steps_without_names_or_keys() {
     assert!(!text.contains(&key));
     assert_eq!(text.matches("\n# Step ").count(), steps.len());
     assert!(!markdown::blueprint(&study, "").contains(&key));
+}
+
+#[test]
+fn a_package_for_net_says_what_the_app_is_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let about = "<package><description> Waters the roses. </description></package>";
+    write(dir.path(), "garden.nuspec", about.as_bytes());
+    write(dir.path(), "lib/net45/Garden.exe", &Pe::default().build());
+    let study = study(Subject::Folder(&scan(dir.path())), &[], false).unwrap();
+    assert!(study.about.iter().any(|a| a.name == "Waters the roses."));
+}
+
+#[test]
+fn the_parts_of_an_app_made_of_many_are_listed() {
+    let names = ["TreeViewer", "PDFViewer", "Soil", "Water", "Tools", "Seeds"];
+    let mut paths: Vec<String> = names
+        .iter()
+        .map(|n| format!("Plugins/{n}/Garden.Plugin.{n}.dll"))
+        .collect();
+    let found = add_ons(&paths);
+    assert_eq!(
+        found[0].name,
+        "Garden.Plugin, its parts: PDF Viewer, Seeds, Soil, Tools, Tree Viewer, Water"
+    );
+    paths.pop();
+    assert!(add_ons(&paths).is_empty());
 }

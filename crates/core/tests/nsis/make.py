@@ -24,11 +24,17 @@ def deflate(data):
     return packer.compress(data) + packer.flush()
 
 
-def header(offsets, width):
+def old(text):
+    """The same text in version 2: one byte for a letter, other codes for places."""
+    codes = {"\x03\u8095": "\xfd\x95\x80", "\x03\u809a": "\xfd\x9a\x80"}
+    return codes.get(text[:2], text[:2]) + text[2:]
+
+
+def header(offsets, width, is_old=False):
     texts, places = [""], {"": 0}
     for text in ["\x03\u8095", "\x03\u8095\\help", *(n for n, _ in FILES)]:
         places[text] = sum(len(t) + 1 for t in texts)
-        texts.append(text)
+        texts.append(old(text) if is_old else text)
 
     def step(*values):
         return struct.pack(f"<{width}I", *values, *[0] * (width - len(values)))
@@ -41,7 +47,8 @@ def header(offsets, width):
         step(11, places["\x03\u8095\\help"], 1),
         step(20, 0, places["roses.txt"], offsets[2]),
     ]
-    table = "".join(t + "\0" for t in texts).encode("utf-16le")
+    table = "".join(t + "\0" for t in texts)
+    table = table.encode("latin-1" if is_old else "utf-16le")
     start = 4 + 8 * 8
     body = b"".join(steps)
     end = start + len(body) + len(table)
@@ -86,3 +93,6 @@ save("deflate", head, deflate(stream))
 body, offsets = blocks(part, 0)
 head = header(offsets, 7)
 save("parts", head, part(head) + body)
+
+head = header(offsets, 7, is_old=True)
+save("old", head, part(head) + body)

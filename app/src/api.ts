@@ -135,6 +135,8 @@ export interface Report {
     installer: string | null
     /** The packer that Basira undid, such as UPX. */
     opened?: string
+    /** The tool that locked the code, when Basira can't undo it. */
+    locked?: string
     built_with?: string[]
   }
   /** Missing in reports made before Basira asked Windows. */

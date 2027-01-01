@@ -18,14 +18,29 @@ pub struct Package {
     inside: Inside,
 }
 
-/// Opens a file when there is an app inside. The sentences say what went wrong.
-pub fn open(report: &Report, path: &Path) -> (Option<Package>, Vec<String>) {
-    let (files, problems) = unpack::open(report, path);
+/// Opens what is studied when there is an app inside, and gives the report of
+/// the file that holds it. The sentences say what went wrong.
+pub fn of(subject: Subject) -> (Option<(Package, Report)>, Vec<String>) {
+    let (report, path) = match subject {
+        Subject::File(report, path) => (report.clone(), path.to_owned()),
+        // A folder with nothing but one package is the same as the package.
+        Subject::Folder(folder) => {
+            let Some(path) = alone_in(folder) else {
+                return Default::default();
+            };
+            let Ok(report) = analyze_file(&path, &Options::default()) else {
+                return Default::default();
+            };
+            (report, path)
+        }
+    };
+    let (files, problems) = unpack::open(&report, &path);
     let Some(mut files) = files else {
         return (None, problems);
     };
-    let inside = look(&files.folder, report, files.card.take());
-    (inside.map(|inside| Package { files, inside }), problems)
+    let inside = look(&files.folder, &report, files.card.take());
+    let package = inside.map(|inside| (Package { files, inside }, report));
+    (package, problems)
 }
 
 fn look(folder: &Path, outer: &Report, card: Option<Card>) -> Option<Inside> {
@@ -46,6 +61,24 @@ fn look(folder: &Path, outer: &Report, card: Option<Card>) -> Option<Inside> {
     report.name = stem(&outer.file.name).to_owned();
     report.card = report.card.take().or(card);
     Some(Inside::Folder(Box::new(report)))
+}
+
+/// The only file in a folder, or the whole app among the files that Squirrel
+/// makes for a release.
+fn alone_in(folder: &FolderReport) -> Option<PathBuf> {
+    let list = std::fs::read_dir(&folder.path).ok()?;
+    let mut files: Vec<PathBuf> = list.take(20).flatten().map(|e| e.path()).collect();
+    let is_called = |file: &PathBuf, end: &str| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        name.to_lowercase().ends_with(end)
+    };
+    if files.iter().any(|f| is_called(f, "releases")) {
+        files.retain(|f| is_called(f, "-full.nupkg"));
+    }
+    let [only] = &files[..] else {
+        return None;
+    };
+    only.is_file().then(|| only.clone())
 }
 
 /// `tool-1.0.tar.gz` without its endings.

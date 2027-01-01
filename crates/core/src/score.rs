@@ -613,6 +613,11 @@ pub fn notes(report: &Report) -> Vec<String> {
             "It was made smaller with {packer}. Basira undid that without running it, so the texts and borrowed functions are the real ones. YARA rules saw the file as it is."
         ));
     }
+    if let Some(lock) = &report.identity.locked {
+        note(&format!(
+            "Its code is locked with {lock}, and only opens while the program runs. Basira never runs programs, so it can read the name, maker, version, pictures, signature and the texts left outside, but not the code. Some paid apps and games are locked like this too."
+        ));
+    }
     if let Some(s) = &report.structure {
         match &report.signature {
             Some(signature) if signature.is_valid() => note(&signature.sentence()),

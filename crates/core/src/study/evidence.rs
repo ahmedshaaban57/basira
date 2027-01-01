@@ -257,6 +257,7 @@ impl<'a> Finder<'a> {
                 app_texts(source, &mut found);
             }
             Kind::Text => app_texts(source, &mut found),
+            Kind::Labels => labels(source, &mut found),
             Kind::Completion => completion(source, &mut found.parts),
             Kind::Names => found.texts.read_names(source.data),
             Kind::Program { .. } => found = self.program(source),
@@ -388,7 +389,7 @@ impl<'a> Finder<'a> {
             Box::new(|found| self.structure(source, found)),
             Box::new(|found| compiled_libraries(source, found)),
         ];
-        let own: [Job; 4] = [
+        let own: [Job; 5] = [
             Box::new(|found| {
                 let (windows, menus) = super::windows::read(data);
                 for (texts, list) in [
@@ -405,6 +406,23 @@ impl<'a> Finder<'a> {
                 }
             }),
             Box::new(|found| {
+                if !matches!(source.kind, Kind::Program { dotnet: true }) {
+                    return;
+                }
+                let labels = super::labels::read(data);
+                let long = |text: &String| Part {
+                    name: text.chars().take(700).collect(),
+                    ..Part::seen("", name)
+                };
+                let parts = &mut found.parts;
+                let groups = labels.groups.iter().map(long);
+                groups.for_each(|part| add(&mut parts.windows, part));
+                let screens = labels.screens.iter().map(long);
+                screens.for_each(|part| add(&mut parts.screens, part));
+                let about = labels.about.iter().map(long);
+                about.for_each(|part| add(&mut found.about, part));
+            }),
+            Box::new(|found| {
                 found.code = own_code(data);
                 if let Some(text) = said_in_help(data) {
                     add(&mut found.about, Part::seen(&text, name));
@@ -418,6 +436,14 @@ impl<'a> Finder<'a> {
             }),
             Box::new(|found| {
                 let kind = (false, source.main);
+                let dotnet = matches!(source.kind, Kind::Program { dotnet: true });
+                let clean = dotnet.then(|| super::labels::without_data(data)).flatten();
+                let data = match &clean {
+                    Some(clean) => clean.as_slice().into(),
+                    None if dotnet => data.into(),
+                    None => super::slices::apart(data),
+                };
+                let data = &*data;
                 found.texts.read_as(data, name, kind, &mut HashSet::new());
             }),
         ];
@@ -853,6 +879,18 @@ fn data_file(path: &str, data: &[u8], found: &mut Found) {
             add(&mut found.about, Part::seen(text, path));
         }
     }
+    if name.ends_with(".nuspec") && !lower.contains('/') {
+        static ABOUT: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?s)<description>([^<]{1,500})</description>").expect("valid")
+        });
+        let text = lossy(data);
+        let text = ABOUT
+            .captures(&text)
+            .map_or("", |c| c.get(1).map_or("", |t| t.as_str()));
+        if text.split_whitespace().count() > 1 {
+            add(&mut found.about, Part::seen(text.trim(), path));
+        }
+    }
     let mut put = |name: &str, version: Option<&str>, license: Option<String>, kind: &str| {
         found.library(Library {
             name: name.to_owned(),
@@ -1016,6 +1054,28 @@ fn said_in_help(data: &[u8]) -> Option<String> {
     (text.contains(' ') && !text.contains('@')).then(|| text.to_owned())
 }
 
+/// The app's own words from its list of translations.
+fn labels(source: &Source, found: &mut Found) {
+    let Some(texts) = super::labels::originals(source.data) else {
+        return;
+    };
+    let labels = super::labels::from_originals(&texts);
+    let long = |text: &String| Part {
+        name: text.chars().take(700).collect(),
+        ..Part::seen("", source.name)
+    };
+    let groups = labels.groups.iter().map(long);
+    groups.for_each(|part| add(&mut found.parts.windows, part));
+    let about = labels.about.iter().map(long);
+    about.for_each(|part| add(&mut found.about, part));
+    // The line under a letter of a menu's label marks its key.
+    let all = texts.join("\0").replace('_', "");
+    let kind = (false, true);
+    found
+        .texts
+        .read_as(all.as_bytes(), source.name, kind, &mut HashSet::new());
+}
+
 /// Options from the help that a program prints, and the commands of a Go
 /// program, which has a function to set up each one.
 fn help_text(source: &Source, parts: &mut Parts) {
@@ -1029,9 +1089,26 @@ fn help_text(source: &Source, parts: &mut Parts) {
             r"(?-u)\bmain\.(?:[nN]ew([A-Z][A-Za-z0-9]{1,40}?)(?:Command|Cmd)|([a-z][A-Za-z0-9]{1,40}?)Cmd)[\x00.]",
         )
     });
-    for hit in OPTION.captures_iter(source.data) {
+    // The way Go's own tools write it: `-client`, and the meaning below it.
+    static SHORT: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?m-u)^[ \t]{1,10}(-[a-z][a-z0-9-]{1,40})(?:[ =][A-Za-z<\[][!-~]{0,30})?\r?\n(?:[ ]{4,}|[ ]*\t[ \t]*)([A-Z][\t -~]{7,300})",
+        )
+    });
+    // An example in the help, such as `$ tool -install`, with its meaning below.
+    static EXAMPLE: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(r"(?m-u)^[ \t]+\$ ([a-z][!-~]{1,30} [ -~]{1,80})\r?\n[ \t]+([A-Z][\t -~]{9,300})")
+    });
+    for hit in OPTION
+        .captures_iter(source.data)
+        .chain(SHORT.captures_iter(source.data))
+    {
         let part = with_meaning(&lossy(&hit[1]), &lossy(&hit[2]), source.name);
         add(&mut parts.options, part);
+    }
+    for hit in EXAMPLE.captures_iter(source.data).take(8) {
+        let part = with_meaning(&lossy(&hit[1]), &lossy(&hit[2]), source.name);
+        add(&mut parts.commands, part);
     }
     if memchr::memmem::find(source.data, b"\xff Go buildinf:").is_none() {
         return;
@@ -1525,6 +1602,31 @@ mod tests {
         );
         assert_eq!(crate::project::language("app/complete/x.bash"), None);
         assert_eq!(crate::project::language("app/x.bash"), Some("Shell"));
+    }
+
+    #[test]
+    fn the_help_of_a_go_program_is_read() {
+        let mut parts = Parts::default();
+        let help = b"99Usage of garden:\n\n\t$ garden -plant\n\tPlant a tree in the first free bed.\n\n\t-deep\n\t    Dig deeper than usual.\n\n\t-tool FILE\n\t    Use another tool.\n\n-alone\nNot an option\n";
+        let source = Source {
+            name: "garden.exe",
+            kind: super::super::sources::Kind::Program { dotnet: false },
+            data: help,
+            inner: Vec::new(),
+            foreign: false,
+            main: true,
+            turn: (0, 0),
+        };
+        help_text(&source, &mut parts);
+        let names = |list: &[Part]| list.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            names(&parts.options),
+            ["-deep: Dig deeper than usual", "-tool: Use another tool"]
+        );
+        assert_eq!(
+            names(&parts.commands),
+            ["garden -plant: Plant a tree in the first free bed"]
+        );
     }
 
     #[test]

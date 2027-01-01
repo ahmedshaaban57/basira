@@ -46,8 +46,9 @@ version; a changed or removed field gets a new version number.
 | `is_dotnet` | true/false | A .NET program |
 | `is_electron` | true/false | Built with Electron |
 | `is_pyinstaller` | true/false | A Python program packed with PyInstaller |
-| `installer` | text or null | `NSIS`, `Inno Setup` or `MSI` |
-| `opened` | text, or missing | `UPX` when the program was made smaller with it and Basira could undo that. Texts, libraries and imports are then the real ones. `Costura` when a .NET program keeps its libraries inside itself and Basira could open them |
+| `installer` | text or null | `NSIS`, `Inno Setup`, `MSI`, or `ZIP archive inside` for a setup program that holds the app as a ZIP archive |
+| `opened` | text, or missing | `UPX` when the program was made smaller with it and Basira could undo that. Texts, libraries and imports are then the real ones. `Petite` in the same way. `Nuitka` for a Python app in one file, and `Costura` when a .NET program keeps its libraries inside itself, when Basira could open them |
+| `locked` | text, or missing | The tool that locked the code when Basira can't undo it by reading, such as `Themida`, `VMProtect` or `ConfuserEx`. Only what is outside the lock is in the report then |
 | `built_with` | list of text | Languages and frameworks whose marks are inside, such as `Go`, `Rust`, `Tauri` or `Qt` |
 
 ## `signature`

@@ -6,18 +6,18 @@
 use std::io::Read;
 
 /// Largest program to unpack.
-const MOST: usize = 256 * 1024 * 1024;
+pub(crate) const MOST: usize = 256 * 1024 * 1024;
 
 fn long(data: &[u8], at: usize) -> Option<u32> {
     let bytes = data.get(at..at.checked_add(4)?)?;
     Some(u32::from_le_bytes(bytes.try_into().ok()?))
 }
 
-fn number(data: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn number(data: &[u8], at: usize) -> Option<usize> {
     long(data, at).map(|n| n as usize)
 }
 
-fn word(data: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn word(data: &[u8], at: usize) -> Option<usize> {
     let bytes = data.get(at..at.checked_add(2)?)?;
     Some(u16::from_le_bytes([bytes[0], bytes[1]]) as usize)
 }
@@ -37,25 +37,25 @@ fn checksum(data: &[u8]) -> u32 {
 }
 
 /// Where the parts of a Windows program's header are.
-struct Header {
+pub(crate) struct Header {
     /// The first byte of `PE\0\0`.
-    start: usize,
+    pub start: usize,
     /// The list of places, such as the one of the borrowed functions.
-    places: usize,
-    sections: usize,
-    count: usize,
-    is_64: bool,
+    pub places: usize,
+    pub sections: usize,
+    pub count: usize,
+    pub is_64: bool,
 }
 
-struct Section {
-    address: usize,
-    size: usize,
-    file_size: usize,
-    file_offset: usize,
+pub(crate) struct Section {
+    pub address: usize,
+    pub size: usize,
+    pub file_size: usize,
+    pub file_offset: usize,
 }
 
 impl Header {
-    fn read(data: &[u8], start: usize) -> Option<Self> {
+    pub fn read(data: &[u8], start: usize) -> Option<Self> {
         if data.get(start..start.checked_add(4)?)? != b"PE\0\0" {
             return None;
         }
@@ -79,7 +79,7 @@ impl Header {
         })
     }
 
-    fn section(&self, data: &[u8], index: usize) -> Option<Section> {
+    pub fn section(&self, data: &[u8], index: usize) -> Option<Section> {
         let at = self.sections + index * 40;
         Some(Section {
             size: number(data, at + 8)?,
@@ -87,6 +87,15 @@ impl Header {
             file_size: number(data, at + 16)?,
             file_offset: number(data, at + 20)?,
         })
+    }
+}
+
+/// Where the program wants to be in memory.
+pub(crate) fn base(data: &[u8], header: &Header) -> Option<u64> {
+    let at = header.start + 24;
+    match header.is_64 {
+        true => Some(number(data, at + 24)? as u64 | (number(data, at + 28)? as u64) << 32),
+        false => Some(number(data, at + 28)? as u64),
     }
 }
 
@@ -349,9 +358,9 @@ fn rebuild(data: &[u8], outer: &Header, first: &Section, inside: &[u8]) -> Optio
     Some(out)
 }
 
-type Borrowed = Vec<(String, Vec<Result<String, u16>>)>;
+pub(crate) type Borrowed = Vec<(String, Vec<Result<String, u16>>)>;
 
-fn name(data: &[u8], at: usize) -> Option<String> {
+pub(crate) fn name(data: &[u8], at: usize) -> Option<String> {
     let text = data.get(at..)?;
     let end = memchr::memchr(0, &text[..text.len().min(1024)])?;
     let text = std::str::from_utf8(&text[..end]).ok()?;
@@ -392,7 +401,7 @@ fn imports(inside: &[u8], headers: usize, outside: &[u8]) -> Option<Borrowed> {
 }
 
 /// Writes them down the way every Windows program does.
-fn write_imports(list: &Borrowed, address: usize, is_64: bool) -> Option<Vec<u8>> {
+pub(crate) fn write_imports(list: &Borrowed, address: usize, is_64: bool) -> Option<Vec<u8>> {
     let step = if is_64 { 8 } else { 4 };
     let mut out = vec![0u8; (list.len() + 1) * 20];
     for (index, (library, functions)) in list.iter().enumerate() {

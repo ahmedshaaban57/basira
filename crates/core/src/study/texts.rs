@@ -437,7 +437,7 @@ fn orders(data: &[u8], place: &str, skipped: &HashSet<usize>) -> Vec<(usize, Vec
             r"Enable|Execute|Export|Extract|Filter|Find|Generate|Hide|Import|Insert|Inspect|Install|Join|List|Load|",
             r"Manage|Merge|Monitor|Move|Open|Pause|Play|Print|Publish|Record|Remove|Rename|Replay|Reset|Resume|Run|Save|Scan|",
             r"Search|Select|Send|Set|Share|Show|Skip|Sort|Specify|Start|Stop|Switch|Sync|Train|Uninstall|Update|",
-            r"Upload|Use|Verify|View|Watch|Write)",
+            r"Upload|Use|Verify|View|Watch|Write)(?:e?s)?",
             r"(?: (?:[a-z0-9][a-z0-9'/-]*|[A-Z][a-z]+|[A-Z]{2,6})){2,12}"
         ))
         .expect("built-in pattern is valid")

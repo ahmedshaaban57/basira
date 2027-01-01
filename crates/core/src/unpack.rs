@@ -6,6 +6,7 @@
 
 use crate::config::Config;
 use crate::folder;
+use crate::identify::CARRIED;
 use crate::report::{Format, Report};
 use crate::tools::{self, ToolReport};
 use std::fs::File;
@@ -41,6 +42,8 @@ enum Kind {
     Inno,
     /// A setup file made with NSIS.
     Nsis,
+    /// A setup program that only holds a ZIP archive.
+    Carried,
 }
 
 /// What a package with this start is called.
@@ -54,7 +57,7 @@ pub fn describe(name: &str, data: &[u8]) -> Option<&'static str> {
         Kind::Gzip if matches!(&*ending, "tgz" | "gz") => "Compressed archive (tar.gz)",
         Kind::Gzip => "Compressed file (gzip)",
         Kind::Ar => "Linux package (DEB)",
-        Kind::Inno | Kind::Nsis => return None,
+        Kind::Inno | Kind::Nsis | Kind::Carried => return None,
         Kind::Seven => match () {
             _ if data.starts_with(b"\xed\xab\xee\xdb") => "Linux package (RPM)",
             _ if is_app_image(data) => "Linux app (AppImage)",
@@ -114,6 +117,17 @@ fn edges(path: &Path) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
+/// Which kind of setup program a file is.
+fn setup_kind(path: &Path) -> Option<Kind> {
+    let report = crate::analyze_file(path, &crate::Options::default()).ok()?;
+    match report.identity.installer.as_deref()? {
+        "Inno Setup" => Some(Kind::Inno),
+        "NSIS" => Some(Kind::Nsis),
+        CARRIED => Some(Kind::Carried),
+        _ => None,
+    }
+}
+
 /// Whether the file is a box around an app. Documents and single archives of
 /// Java or Android code are read as they are.
 fn is_package(report: &Report) -> bool {
@@ -127,7 +141,10 @@ fn is_package(report: &Report) -> bool {
         Format::Zip | Format::Msi => true,
         Format::Other | Format::Elf => true,
         Format::Pe32 | Format::Pe32Plus => {
-            matches!(i.installer.as_deref(), Some("NSIS" | "Inno Setup"))
+            matches!(
+                i.installer.as_deref(),
+                Some("NSIS" | "Inno Setup" | CARRIED)
+            )
         }
         _ => false,
     }
@@ -143,6 +160,7 @@ pub fn open(report: &Report, path: &Path) -> (Option<Unpacked>, Vec<String>) {
     let is_inno = report.identity.installer.as_deref() == Some("Inno Setup");
     let kind = match edges(path).ok().and_then(|data| kind(&data)) {
         _ if is_inno => Kind::Inno,
+        _ if report.identity.installer.as_deref() == Some(CARRIED) => Kind::Carried,
         _ if is_setup => Kind::Nsis,
         Some(kind) => kind,
         None => return (None, Vec::new()),
@@ -265,6 +283,13 @@ impl Job {
             Kind::Seven => self.seven(path, into)?,
             Kind::Inno => self.inno(path, into)?,
             Kind::Nsis => self.nsis(path, into)?,
+            Kind::Carried => {
+                let data = std::fs::read(path).map_err(text)?;
+                let end = crate::structure::parse(&data).and_then(|s| Some(s.overlay?.offset));
+                let appended = end.and_then(|at| data.get(at as usize..));
+                let zip = crate::identify::carried_zip(&data, appended.unwrap_or_default());
+                self.zip(io::Cursor::new(zip.ok_or("the archive is damaged")?), into)?;
+            }
         }
         let mut start = Vec::new();
         file()?.take(4).read_to_end(&mut start).map_err(text)?;
@@ -284,21 +309,33 @@ impl Job {
         let files = folder::walk(folder, &limits, &mut Vec::new());
         // A project's own test files stay as they are.
         let few = files.len() <= 3;
+        let alone = files.len() == 1;
         for file in files {
             let lower = file.relative.to_ascii_lowercase();
             let name = lower.rsplit('/').next().unwrap_or(&lower);
-            let wraps = lower.starts_with("$pluginsdir/app-")
+            let setup = (alone && name.ends_with(".exe"))
+                .then(|| setup_kind(&file.path))
+                .flatten();
+            let wraps = setup.is_some()
+                || alone
+                    && [".zip", ".7z", ".gz", ".tgz"]
+                        .iter()
+                        .any(|e| name.ends_with(e))
+                || name.ends_with("-full.nupkg")
+                || lower.starts_with("$pluginsdir/app-")
                 || matches!(name, "payload~" | "payload")
                 || name.starts_with("data.tar")
                 || few && name.starts_with("control.tar")
                 || few && (name.ends_with(".tar") || name.ends_with(".cpio"))
                 || few && (name.ends_with(".hfs") || name.ends_with(".apfs"))
                 || few && (name.ends_with(".msix") || name.ends_with(".appx"));
-            let Some(kind) = edges(&file.path)
-                .ok()
-                .and_then(|data| kind(&data))
-                .or_else(|| (few && wraps).then_some(Kind::Seven))
-                .filter(|_| wraps)
+            // Opening a new file makes the virus scanner read it, which is slow.
+            if !wraps {
+                continue;
+            }
+            let Some(kind) = setup
+                .or_else(|| kind(&edges(&file.path).ok()?))
+                .or_else(|| few.then_some(Kind::Seven))
             else {
                 continue;
             };
@@ -851,6 +888,58 @@ pub mod tests {
         let found = open_bytes("tool.deb", &deb(&archive)).unwrap();
         let inside = found.folder.join("src/main.rs");
         assert!(inside.is_file());
+    }
+
+    #[test]
+    fn a_setup_program_that_holds_a_zip_is_opened() {
+        let zipped = |name: &str| {
+            let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            let plain = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file(name, plain).unwrap();
+            zip.write_all(&[7; 200_000]).unwrap();
+            zip.finish().unwrap().into_inner()
+        };
+        let Some(windows) = std::env::var_os("SystemRoot") else {
+            return;
+        };
+        let program = std::fs::read(Path::new(&windows).join("System32/where.exe")).unwrap();
+        let setup = |name| [program.clone(), zipped(name)].concat();
+        let found = open_bytes("setup.exe", &setup("garden/garden.dll")).unwrap();
+        assert!(found.folder.join("garden.dll").is_file());
+        // Pictures in a program are not an app.
+        assert!(open_bytes("setup.exe", &setup("garden/rose.png")).is_none());
+        assert!(open_bytes("where.exe", &program).is_none());
+    }
+
+    #[test]
+    fn a_package_that_is_alone_in_another_is_opened() {
+        let zip = |files: &[(&str, &[u8])]| {
+            let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            for (name, data) in files {
+                let options = zip::write::SimpleFileOptions::default();
+                zip.start_file(*name, options).unwrap();
+                zip.write_all(data).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let app = zip(&[("garden.exe", b"MZ"), ("roses.txt", b"red")]);
+        let outer = gzip(&tar(&[("build/Debug.zip", &app)]));
+        let holds = |folder: &Path, name: &str| {
+            let files = walkdir::WalkDir::new(folder).into_iter().flatten();
+            files.filter(|f| f.file_name() == name).count() == 1
+        };
+        let found = open_bytes("build.tar.gz", &outer).unwrap();
+        assert!(holds(&found.folder, "garden.exe"));
+        assert!(!holds(&found.folder, "Debug.zip"));
+        // Beside other files it is one of them.
+        let outer = gzip(&tar(&[("a/Debug.zip", &app), ("a/readme.txt", b"hello")]));
+        let found = open_bytes("build.tar.gz", &outer).unwrap();
+        assert!(holds(&found.folder, "Debug.zip"));
+        // Squirrel keeps the app in such a package, beside its own files.
+        let outer = zip(&[("Update.exe", b"MZ"), ("garden-1.0-full.nupkg", &app)]);
+        let found = open_bytes("setup.zip", &outer).unwrap();
+        assert!(holds(&found.folder, "garden.exe"));
     }
 
     #[test]
