@@ -663,8 +663,17 @@ impl Texts {
     pub fn orders(&self) -> Vec<Part> {
         let mut chosen: Vec<Part> = Vec::new();
         for ((_, list), most) in self.orders.iter().zip([14, 8, 6, 5, 4, 3]) {
-            let step = list.len().div_ceil(most).max(1);
-            for part in list.iter().step_by(step) {
+            // `Finds duplicate files` is how a tool describes one of its commands.
+            // Those come first, and a long list of others is thinned out.
+            let is_command = |part: &&Part| {
+                let words: Vec<&str> = part.name.split(' ').collect();
+                words.len() <= 5 && words[0].ends_with('s')
+            };
+            let (commands, others): (Vec<&Part>, Vec<&Part>) = list.iter().partition(is_command);
+            let commands = commands.into_iter().take(most);
+            let left = most - commands.len();
+            let step = others.len().div_ceil(left.max(1)).max(1);
+            for part in commands.chain(others.into_iter().step_by(step).take(left)) {
                 if !chosen
                     .iter()
                     .any(|c| c.name.eq_ignore_ascii_case(&part.name))

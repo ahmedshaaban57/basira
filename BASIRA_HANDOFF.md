@@ -20,9 +20,9 @@
 
 **Open problems**
 - Packed programs: UPX, Petite, PyInstaller, Nuitka, .NET's one-file format and Costura are opened. Themida, VMProtect, ConfuserEx and the like stay closed: every public tool that opens them runs the program. Basira names the lock. Of Python apps, Basira reads names and texts, not the logic.
-- With hidden names, Autoruns and Visual Studio Installer are described wrongly. czkawka and ContextMenuManager come out half right. The last fair test: 17 of 20 (2027-01-01). The next one needs apps Basira has never seen, so a download.
+- With hidden names, Autoruns and Visual Studio Installer are described wrongly. czkawka and ContextMenuManager came out half right; both got a fix on 2027-01-01 that was not tried on them yet. The last fair test: 17 of 20 (2027-01-01). The next one is chosen (`local-tools/ai-tests/setJ.txt`, not in git) and needs a download of about 315 MB with those two.
 - capa-x needs minutes and several GB of memory on very large programs. A normal scan skips it above 10 MB, a deep scan above 25 MB.
-- Never tried with the real thing: capa-rs (capa-x does its job), and VirusTotal with a real key. `dist/basira.mcpb` was started the way the Claude app does it and all 6 tools answered, but it was not installed there.
+- Never tried with the real thing: capa-rs (capa-x does its job), and VirusTotal with a real key. `dist/basira.mcpb` was started the way the Claude app does it and all 6 tools answered, but it was not installed there. Dragging a file into Studio with a real mouse was not tried either.
 - The setup file has no digital signature (costs money).
 - Opening a big setup file waits for Defender, which checks every new file: 5.6 s for one 80 MB library.
 - Saving compiled YARA rules is off, because Defender quarantined them.

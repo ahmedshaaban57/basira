@@ -476,3 +476,14 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **Tests:** 283 passed, 0 failed (engine 207, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4). One more needs real Petite programs and is only run by hand: the 4 files on this laptop open.
 
 **Damaged files:** 46,098 files changed at random in 8 minutes. No crash and no panic.
+
+## Browse buttons, command lists, right-click menu (2027-01-01, afternoon)
+
+**Tried for real in the installed Studio, with separate test data:** "Browse files" and "Browse folders" open their Windows windows, and the chosen file and folder are studied. Dragging with a real mouse was not done: the tool that moves the mouse may click in File Explorer but not drag from it.
+
+**Built**
+- Rust programs keep their texts glued together. Basira now also cuts where the program copies a text 16 letters at a time, which is how descriptions of commands are often stored. Of 5 Rust programs, 4 show texts one by one that were glued before. The time stayed about the same.
+- Short descriptions of commands, such as "Finds duplicate files", come first in the list of orders.
+- A new feature, "Right-click menu of Windows". Found in 7-Zip and Notepad++, and rightly not in GitHub CLI or Notepad.
+
+**Not known yet:** whether czkawka and ContextMenuManager are now described rightly. Their files were deleted after the last test, and getting them again is a download. ContextMenuManager's description of itself is only its own name in Chinese, which the prompt hides on purpose.

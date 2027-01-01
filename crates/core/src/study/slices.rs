@@ -45,14 +45,15 @@ pub fn apart(data: &[u8]) -> Cow<'_, [u8]> {
     let is_inside = |at: &usize| *at > 0 && is_text(data[*at - 1]) && is_text(data[*at]);
     const STEP: usize = 1024 * 1024;
     let mut starts: Vec<usize> = Vec::new();
+    let mut copied: Vec<usize> = Vec::new();
     for section in &sections {
         let bytes = &data[section.at..section.at + section.size];
-        let parts: Vec<Vec<usize>> = (0..bytes.len())
+        let parts: Vec<(Vec<usize>, Vec<usize>)> = (0..bytes.len())
             .into_par_iter()
             .step_by(STEP)
             .map(|from| {
                 let to = (from + STEP).min(bytes.len());
-                let mut found = Vec::new();
+                let (mut found, mut loads) = (Vec::new(), Vec::new());
                 if section.is_code {
                     // `lea`, which takes an address as a distance from the code.
                     for i in memchr::memchr_iter(0x8d, &bytes[from..to]).map(|i| from + i) {
@@ -67,6 +68,16 @@ pub fn apart(data: &[u8]) -> Cow<'_, [u8]> {
                         let target = usize::try_from(next + i64::from(far)).ok();
                         found.extend(target.and_then(place).filter(is_inside));
                     }
+                    // `movups`, which copies 16 letters at once.
+                    for i in memmem::find_iter(&bytes[from..to], b"\x0f\x10\x05") {
+                        let Some(far) = bytes.get(from + i + 3..from + i + 7) else {
+                            continue;
+                        };
+                        let far = i32::from_le_bytes(far.try_into().expect("four bytes"));
+                        let next = (section.rva + from + i + 7) as i64;
+                        let target = usize::try_from(next + i64::from(far)).ok();
+                        loads.extend(target.and_then(place));
+                    }
                 } else {
                     // Lists of texts hold whole addresses.
                     for value in bytes[from..to].as_chunks::<8>().0 {
@@ -75,11 +86,30 @@ pub fn apart(data: &[u8]) -> Cow<'_, [u8]> {
                         found.extend(target.and_then(place).filter(is_inside));
                     }
                 }
-                found
+                (found, loads)
             })
             .collect();
-        starts.extend(parts.into_iter().flatten());
+        for (found, loads) in parts {
+            starts.extend(found);
+            copied.extend(loads);
+        }
     }
+    // A long text is copied in several steps. Only the first is a start, and it
+    // looks like one: a capital letter right after the last word.
+    copied.par_sort_unstable();
+    let is_first = |at: &usize| {
+        at.checked_sub(16)
+            .is_none_or(|before| copied.binary_search(&before).is_err())
+    };
+    let begins = |at: &usize| {
+        is_inside(at)
+            && data[*at].is_ascii_uppercase()
+            && !matches!(
+                data[*at - 1],
+                b' ' | b'-' | b'(' | b'"' | b'\'' | b'`' | b'/'
+            )
+    };
+    starts.extend(copied.iter().filter(|at| is_first(at) && begins(at)));
     starts.par_sort_unstable();
     starts.dedup();
     let mut out = Vec::with_capacity(data.len() + starts.len());
@@ -113,6 +143,15 @@ mod tests {
         let out = apart(&data);
         assert_eq!(out.len(), data.len() + 1);
         assert!(memmem::find(&out, b"Water it.\0Plant a tree\0").is_some());
+        // The same with a copy of 16 letters, and its second step in `Tree`.
+        let mut copy = b"\x0f\x10\x05\x0f\0\0\0\x0f\x10\x05\x18\0\0\0".to_vec();
+        copy.extend(b"Water itPlant a big old Tree\0/rustc/");
+        let text = Pe {
+            text: &copy,
+            ..Pe::default()
+        };
+        let out = apart(&text.build()).into_owned();
+        assert!(memmem::find(&out, b"Water it\0Plant a big old Tree\0").is_some());
         // Programs in other languages stay as they are.
         code.truncate(28);
         let text = Pe {
