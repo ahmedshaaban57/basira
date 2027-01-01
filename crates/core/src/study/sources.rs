@@ -669,6 +669,9 @@ impl<'a> Guests<'a> {
         if is_library && QT.iter().any(|f| lower.contains(f)) {
             return self.report.runtimes.iter().any(|r| r.name == "Qt");
         }
+        if is_library && is_numbered_library(&lower) && !self.has_own_name(path) {
+            return true;
+        }
         let program = self.report.programs.iter().find(|p| p.path == path);
         let (Some(program), true) = (program, is_library) else {
             return false;
@@ -691,6 +694,15 @@ impl<'a> Guests<'a> {
             && its_product != *product
             && (its_company.is_empty() || its_company != *company)
     }
+}
+
+/// `libcairo-2.dll`: open libraries from Linux carry the number of their edition.
+fn is_numbered_library(path: &str) -> bool {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let stem = file.strip_suffix(".dll").unwrap_or(file);
+    let edition = stem.rsplit_once('-').map(|(_, number)| number);
+    stem.starts_with("lib")
+        && edition.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub fn is_electron(report: &FolderReport) -> bool {
@@ -1148,6 +1160,8 @@ mod tests {
                 program("same.dll", "Notes", "Somebody Else"),
                 program("silent.dll", "", "Somebody Else"),
                 program("tool.exe", "Zip Library", "Somebody Else"),
+                program("bin/libdraw-1.0-0.dll", "", ""),
+                program("bin/libdraw.dll", "", ""),
             ],
             ..FolderReport::default()
         };
@@ -1161,7 +1175,10 @@ mod tests {
         };
         let foreign = report.programs.iter().map(|p| &*p.path);
         let foreign: Vec<_> = foreign.filter(|p| guests.is_foreign(p)).collect();
-        assert_eq!(foreign, ["zip.dll", "nameless.dll"]);
+        assert_eq!(
+            foreign,
+            ["zip.dll", "nameless.dll", "bin/libdraw-1.0-0.dll"]
+        );
     }
 
     #[test]

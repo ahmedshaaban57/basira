@@ -53,6 +53,7 @@ fn rows_of(words: &[String]) -> impl Iterator<Item = u32> {
 #[doc(hidden)]
 pub fn rows(data: &[u8]) -> HashSet<u32> {
     let mut found = HashSet::new();
+    let data = &*super::slices::apart(data);
     for data in [data, &narrow(data)] {
         for phrase in PHRASE.find_iter(data) {
             found.extend(rows_of(&words(&String::from_utf8_lossy(phrase.as_bytes()))));
@@ -577,6 +578,14 @@ impl Texts {
         self.read_as(data, place, (false, false), seen);
     }
 
+    /// Reads a program whose own texts are known. Those tell what it is for. Only
+    /// its buttons are looked for everywhere, since a window can be a web page inside.
+    pub fn read_own(&mut self, own: &[u8], all: &[u8], place: &str, kind: (bool, bool)) {
+        self.read_as(own, place, kind, &mut HashSet::new());
+        let skipped = skipped_pieces(all, place);
+        self.orders.extend(orders(all, place, &skipped));
+    }
+
     /// Help and settings are written for people, so they count for more.
     pub fn read_as(
         &mut self,
@@ -663,8 +672,17 @@ impl Texts {
     pub fn orders(&self) -> Vec<Part> {
         let mut chosen: Vec<Part> = Vec::new();
         for ((_, list), most) in self.orders.iter().zip([14, 8, 6, 5, 4, 3]) {
-            let step = list.len().div_ceil(most).max(1);
-            for part in list.iter().step_by(step) {
+            // `Finds duplicate files` is how a tool describes one of its commands.
+            // Those come first, and a long list of others is thinned out.
+            let is_command = |part: &&Part| {
+                let words: Vec<&str> = part.name.split(' ').collect();
+                words.len() <= 5 && words[0].ends_with('s')
+            };
+            let (commands, others): (Vec<&Part>, Vec<&Part>) = list.iter().partition(is_command);
+            let commands = commands.into_iter().take(most);
+            let left = most - commands.len();
+            let step = others.len().div_ceil(left.max(1)).max(1);
+            for part in commands.chain(others.into_iter().step_by(step).take(left)) {
                 if !chosen
                     .iter()
                     .any(|c| c.name.eq_ignore_ascii_case(&part.name))
