@@ -35,7 +35,7 @@ If an app isn't in that list, add its **folder**, not its shortcut. Many apps ar
 | Source code, yours or open source | The project's folder, its ZIP, or its GitHub link | Languages, licence, libraries, where it starts, what each main file does, web addresses, database tables and options |
 | Browser extension | Its folder, `.crx` or `.xpi` | Its name, permissions, code and features |
 | Android app | `.apk`, `.apks`, `.xapk` or `.aab` | Permissions, screens, services and libraries |
-| Setup file | `.exe` made with Inno Setup or NSIS, or `.msi` | The app inside. NSIS and `.msi` need 7-Zip. For an `.msi`, files get the names and folders they have after the setup. For other setup files, install the app and add its folder |
+| Setup file | `.exe` made with Inno Setup or NSIS, or `.msi` | The app inside. `.msi` and a few NSIS files need 7-Zip. For an `.msi`, files get the names and folders they have after the setup. For other setup files, install the app and add its folder |
 | Windows package | `.msix` or `.appx` | The app inside |
 | Linux app | `.deb`, `.rpm` or `.AppImage` | The app inside. The last two need 7-Zip |
 | Mac or iPhone app | `.dmg`, `.pkg` or `.ipa` | The app inside: its name, language, bundled libraries and features, with fewer details than for Windows. The first two need 7-Zip |

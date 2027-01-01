@@ -744,3 +744,46 @@ check = "Wrong words are marked while typing, right suggestions appear, and peop
 libraries = ["hunspell", "libhunspell", "nspell", "typo-js", "wecantspell.hunspell"]
 code = ["setSpellCheckerLanguages"]
 files = [".aff"]
+
+[[feature]]
+id = "firewall"
+name = "Firewall rules"
+about = "It decides which programs may use the network."
+build = "the windows crate with the Windows Filtering Platform, or the command netsh advfirewall"
+check = "A blocked program can't reach the internet, an allowed one can, and removing the app's rules brings back what was there before."
+imports = ["FwpmEngineOpen0", "FwpmFilterAdd0"]
+dotnet = ["INetFwPolicy2", "INetFwRule"]
+strings = ["HNetCfg.FwPolicy2", "advfirewall firewall add rule"]
+rea = ["firewall"]
+
+[[feature]]
+id = "file_search"
+name = "Finds files by name"
+about = "It searches the files of this computer."
+build = "Windows Search, the ignore and nucleo crates, or fd"
+check = "A new file is found within seconds, a deleted one is gone, and Arabic names are found too."
+libraries = ["everything64", "everything32", "everything3", "everythingnet"]
+files = ["everything64.dll", "everything32.dll", "everything3.dll"]
+strings = ["Everything_SetSearch", "search for files", "provider=search.collatordso"]
+rea = ["search"]
+
+[[feature]]
+id = "scripts"
+name = "Runs scripts that people write"
+about = "It has a small programming language, or runs scripts in a known one."
+build = "Lua, QuickJS, Rhai, or Python"
+check = "A script with a mistake gives the line and the reason, a script that never ends can be stopped, and the app itself goes on."
+libraries = ["lua", "luajit", "quickjs", "rhai", "mlua", "moonsharp", "duktape", "ironpython", "jint"]
+files = ["lua51.dll", "lua54.dll", "luajit.dll"]
+strings = ["edit this script", "reload this script", "script file not found", "error in script", "line of the script"]
+rea = ["script"]
+
+[[feature]]
+id = "automation"
+name = "Presses keys and clicks by itself"
+about = "It can type, press keys or move the mouse in other programs."
+build = "the enigo crate, pyautogui, or nut.js"
+check = "The keys arrive in the right window, also with an Arabic keyboard, and one key stops everything at once."
+libraries = ["enigo", "pyautogui", "robotjs", "nut-js", "inputsimulator", "windowsinput"]
+maybe = ["keybd_event", "mouse_event"]
+rea = ["SendInput"]

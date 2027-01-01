@@ -291,7 +291,7 @@ npm.cmd run tauri -w app -- dev
 | 2 | `unpack.rs` و `msi.rs` | فك الباكدجات في فولدر مؤقت بيتمسح |
 | 3 | `project.rs` | قراية كود المشاريع |
 | 4 | `study\sources.rs` | بيختار الملفات اللي تستاهل القراية |
-| 5 | `study\features.rs` ومعاه `features.toml` | قايمة المميزات اللي بندوّر عليها، 66 ميزة |
+| 5 | `study\features.rs` ومعاه `features.toml` | قايمة المميزات اللي بندوّر عليها، 70 ميزة |
 | 6 | `study\evidence.rs` | بيدوّر على الدليل: مكتبة، وظيفة، كلمة |
 | 7 | `study\texts.rs` | الكلام اللي بيقول البرنامج لإيه |
 | 8 | `study\windows.rs` | الشبابيك والقوايم |
@@ -343,6 +343,7 @@ npm.cmd run tauri -w app -- dev
 | `strings.rs` | النصوص وتصنيفها |
 | `upx.rs` | فك البرامج المضغوطة بـ UPX |
 | `bundle.rs` | فتح برامج بايثون (PyInstaller) و .NET المتعبية في ملف واحد |
+| `nsis.rs` | فتح ملفات التنصيب المعمولة بـ NSIS |
 | `yara.rs` | قواعد YARA |
 | `apk.rs` | برامج أندرويد |
 | `msi.rs` | جداول ملفات MSI |

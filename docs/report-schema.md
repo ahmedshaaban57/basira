@@ -173,7 +173,7 @@ What `data` holds:
 - `die`: `items`, each with `kind`, `name`, `version`, `info`, `text`, `file_type` and `guess` (true when Detect It Easy itself marks it as a guess).
 - `capa`: `engine` (`capa`, `capa-x` or `capa-rs`), `library_signatures` (false when it ran without them) and `capabilities` with `name`, `namespace`, `attack`, `mbc` and `places`. capa-rs doesn't link techniques to single capabilities, so its `attack` and `mbc` lists sit next to `capabilities`.
 - `rea`, `rea_analyze`: REA's own JSON, unchanged. When REA refuses a file, its explanation is kept here too.
-- `7zip`: `total` and `files`, the names inside a setup file made with NSIS or MSI. Basira reads setup files made with Inno Setup itself, and only in `blueprint`. `scan` unpacks nothing; `blueprint` does, into a temporary folder.
+- `7zip`: `total` and `files`, the names inside a setup file made with NSIS or MSI. Basira opens setup files made with Inno Setup and most made with NSIS itself, and only in `blueprint`. `scan` unpacks nothing; `blueprint` does, into a temporary folder.
 - `rea_managed`: `framework`, `references`, `resources`, `screens` and `types` of a .NET program.
 - `floss`: `stack_strings`, `tight_strings` and `decoded_strings`, as FLOSS wrote them.
 - `kuna`: `mode`, `file_size`, `functions` (`name`, `address`, `size`) and `entry_point` with the decompiled `code`.
