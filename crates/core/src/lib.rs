@@ -21,6 +21,8 @@ pub mod study;
 mod tlsh;
 pub mod tools;
 pub mod unpack;
+mod packed;
+mod petite;
 pub mod upx;
 pub mod yara;
 
@@ -169,8 +171,11 @@ fn analyze(
     whole_file_digests: Option<hashes::Digests>,
     options: &Options,
 ) -> Report {
-    // A program that UPX made smaller is read as it was before.
-    let opened = upx::unpack(data);
+    // A program that UPX or Petite made smaller is read as it was before.
+    let (packer, opened) = match packed::unpack(data) {
+        Some((packer, inside)) => (Some(packer), Some(inside)),
+        None => (None, None),
+    };
     let inside = opened.as_deref().unwrap_or(data);
     let ((hashes, entropy), (found_strings, (yara, mut structure))) = rayon::join(
         || {
@@ -199,7 +204,7 @@ fn analyze(
     let mut identity = identify::identify(name, data, structure.as_ref());
     if opened.is_some() {
         identity.built_with = identify::built_with(inside, real.as_ref());
-        identity.opened = Some("UPX".to_owned());
+        identity.opened = packer.map(str::to_owned);
     }
     // Libraries squeezed into a .NET program are not hidden code.
     if identity.is_dotnet && bundle::costura(name, data).is_some_and(|b| b.holds_something()) {

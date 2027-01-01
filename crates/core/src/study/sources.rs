@@ -127,7 +127,7 @@ pub fn visit_file(
             return Ok((Vec::new(), vec![note.into()]));
         }
     }
-    let data = crate::upx::unpack(&data).unwrap_or(data);
+    let data = crate::packed::unpack(&data).map_or(data, |opened| opened.1);
     if report.identity.format == Format::Apk {
         visit_apk(&data, visit);
         return Ok(Default::default());
@@ -320,7 +320,7 @@ pub fn visit_folder(
                         opened.insert((number, place), answer);
                         return;
                     }
-                    let data = crate::upx::unpack(&data).unwrap_or(data);
+                    let data = crate::packed::unpack(&data).map_or(data, |opened| opened.1);
                     let ending = crate::identify::extension(name);
                     if ending == "apk" {
                         visit_apk(&data, visit);
