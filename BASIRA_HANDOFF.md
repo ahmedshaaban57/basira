@@ -1,6 +1,6 @@
 # Basira handoff
 
-**State:** finished (2026-12-31). The work is on `main` in the public repository `ahmedshaaban57/basira`. Merging, publishing on npm or PyPI, and installing need Ahmed's yes.
+**State:** finished (2027-01-01). The work is on `main` in the public repository `ahmedshaaban57/basira`. Merging, publishing on npm or PyPI, and installing need Ahmed's yes.
 
 **Where to look:** `BASIRA_LOG.md` (last chapter: what was done, found and tested), `docs/COMPETITORS.md`, `docs/BUILD-TEST-2026-12-28.md`, the guides in `how-to-use`, the two books in `how-we-make`. `build-from-zero-ar.md` says what every code file does.
 
@@ -19,10 +19,10 @@
 **How the engine fits together:** `lib.rs` has `analyze_file` (first look). `scan.rs` adds the settings file and the outside tools, and is what the command, Node and Python call. `study/` turns a finished report into an App Blueprint, finds features, compares, and writes the texts and prompts. `study/whole.rs` is the one call behind all doors.
 
 **Open problems**
-- Packed programs: UPX, PyInstaller, .NET's one-file format and Costura are opened. Others (Petite, Themida, Nuitka's one file, unusual NSIS setup files such as simplewall's) stay closed. Of Python apps, Basira reads names and texts, not the logic.
-- With hidden names, Autoruns, Visual Studio Installer and simplewall are described wrongly. The last fair test: 16 of 20 (2026-12-31). The next one needs apps Basira has never seen, so a download.
+- Packed programs: UPX, PyInstaller, .NET's one-file format and Costura are opened. Others (Petite, Themida, Nuitka's one file) stay closed. Of Python apps, Basira reads names and texts, not the logic.
+- With hidden names, Autoruns and Visual Studio Installer are described wrongly. The last fair test: 16 of 20 (2026-12-31). The next one needs apps Basira has never seen, so a download.
 - capa-x needs minutes and several GB of memory on very large programs. A normal scan skips it above 10 MB, a deep scan above 25 MB.
-- Never tried with the real thing: capa-rs, `dist/basira.mcpb` in the Claude app.
+- Never tried with the real thing: capa-rs. `dist/basira.mcpb` was started the way the Claude app does it and all 6 tools answered, but it was not installed there.
 - The setup file has no digital signature (costs money).
 - Saving compiled YARA rules is off, because Defender quarantined them.
 - Two test runs froze once for an unknown reason (see the log).

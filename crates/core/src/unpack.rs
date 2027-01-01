@@ -39,6 +39,8 @@ enum Kind {
     Seven,
     /// A setup file made with Inno Setup.
     Inno,
+    /// A setup file made with NSIS.
+    Nsis,
 }
 
 /// What a package with this start is called.
@@ -52,7 +54,7 @@ pub fn describe(name: &str, data: &[u8]) -> Option<&'static str> {
         Kind::Gzip if matches!(&*ending, "tgz" | "gz") => "Compressed archive (tar.gz)",
         Kind::Gzip => "Compressed file (gzip)",
         Kind::Ar => "Linux package (DEB)",
-        Kind::Inno => return None,
+        Kind::Inno | Kind::Nsis => return None,
         Kind::Seven => match () {
             _ if data.starts_with(b"\xed\xab\xee\xdb") => "Linux package (RPM)",
             _ if is_app_image(data) => "Linux app (AppImage)",
@@ -141,14 +143,10 @@ pub fn open(report: &Report, path: &Path) -> (Option<Unpacked>, Vec<String>) {
     let is_inno = report.identity.installer.as_deref() == Some("Inno Setup");
     let kind = match edges(path).ok().and_then(|data| kind(&data)) {
         _ if is_inno => Kind::Inno,
-        _ if is_setup => Kind::Seven,
+        _ if is_setup => Kind::Nsis,
         Some(kind) => kind,
         None => return (None, Vec::new()),
     };
-    // Without other tools, a setup file is studied as the program it is.
-    if is_setup && !is_inno && !report.tools.iter().any(|t: &ToolReport| t.tool == "7zip") {
-        return (None, Vec::new());
-    }
     let Ok(keep) = tempfile::Builder::new().prefix("basira-").tempdir() else {
         return (None, vec!["There was no room to unpack this file.".into()]);
     };
@@ -165,6 +163,13 @@ pub fn open(report: &Report, path: &Path) -> (Option<Unpacked>, Vec<String>) {
     let done = match report.identity.format {
         Format::Msi => job.msi(path, keep.path(), &target),
         _ => job.unpack(path, &report.file.name, kind, &target, 0),
+    };
+    // Without other tools, such a setup file is studied as the program it is.
+    let may_ask = report.tools.iter().any(|t: &ToolReport| t.tool == "7zip");
+    let done = match done {
+        Err(_) if kind == Kind::Nsis && !may_ask => return (None, Vec::new()),
+        Err(_) if kind == Kind::Nsis => job.seven(path, &target).map(|()| job.inner(&target, 0)),
+        done => done,
     };
     if let Err(problem) = done {
         let text = format!("Basira could not open what is packed inside: {problem}");
@@ -259,6 +264,7 @@ impl Job {
             }
             Kind::Seven => self.seven(path, into)?,
             Kind::Inno => self.inno(path, into)?,
+            Kind::Nsis => self.nsis(path, into)?,
         }
         let mut start = Vec::new();
         file()?.take(4).read_to_end(&mut start).map_err(text)?;
@@ -460,6 +466,24 @@ fn inno_place(destination: &str) -> String {
 }
 
 impl Job {
+    fn nsis(&mut self, path: &Path, into: &Path) -> Result<(), String> {
+        const MAX: u64 = 1024 * 1024 * 1024;
+        let size = std::fs::metadata(path).map_err(text)?.len();
+        if size > MAX {
+            return Err("the setup file is too large".into());
+        }
+        let data = std::fs::read(path).map_err(text)?;
+        let mut app = false;
+        let done = crate::nsis::open(&data, |name, content| {
+            app |= !name.starts_with("$PLUGINSDIR/") || name.starts_with("$PLUGINSDIR/app-");
+            self.save(content, name, into);
+        });
+        match done {
+            Some(()) if app => Ok(()),
+            _ => Err("this kind of setup file is not known".into()),
+        }
+    }
+
     /// Inno Setup keeps its files in a way of its own, which 7-Zip can't read.
     fn inno(&mut self, path: &Path, into: &Path) -> Result<(), String> {
         // A damaged file may upset the reader, and then only this step fails.

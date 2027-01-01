@@ -424,3 +424,21 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **Tests:** 262 passed, 0 failed, 0 skipped (engine 186, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4).
 
 **Damaged files:** 40,854 files changed at random in 8 minutes, starting from packed Python, Costura and app bundle files too. No crash and no panic.
+
+## Newer NSIS setup files, and four more features (2027-01-01)
+
+**Asked for:** carry on with what the last round left open.
+
+**simplewall:** its setup file uses a newer NSIS layout: the size of everything, then pieces of up to 2 MB, each with its size in three bytes. 7-Zip 26.06 can't open it. `nsis.rs` reads this layout and the two older ones, without 7-Zip. What it doesn't know, such as NSIS's own bzip2, still goes to 7-Zip. Tried on simplewall's setup file and on Basira Studio's own; the tests use four small made-up files.
+
+**Four more features** in `features.toml`: firewall rules, finding files by name, running scripts, pressing keys by itself. The gaps showed with these test apps, but the clues are general ones.
+
+**Asked again about three of the 20 apps:** simplewall and AutoHotkey are right, EverythingToolbar stays half right. This doesn't count as a fair test. 15 older apps were asked again too, and their answers are about as good as before.
+
+**`basira.mcpb`:** unpacked and started as its manifest says, with few variables and from another folder. All 6 tools answered. It was not installed in the Claude app.
+
+**Old packers:** Petite stays closed. 4 of 18,454 program files here use it, all small sound libraries.
+
+**Downloaded:** simplewall's setup file (1.2 MB), AutoHotkey (3 MB) and EverythingToolbar (19 MB), from GitHub, only read.
+
+**Tests:** 264 passed, 0 failed, 0 skipped (engine 188, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4). In the first run the Node part could not be built: Windows refused to rename a file at the end. Its 5 tests then ran with an old file, so that build and its tests were repeated. 18,009 damaged files, setup files among them: no crash.

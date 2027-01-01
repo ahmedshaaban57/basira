@@ -8,6 +8,7 @@ pub mod hashes;
 pub mod identify;
 pub mod installed;
 pub mod msi;
+mod nsis;
 pub mod project;
 pub mod report;
 mod resources;
