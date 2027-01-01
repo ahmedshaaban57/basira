@@ -528,6 +528,36 @@ fn looks_runnable(entry: &Entry) -> bool {
     }
 }
 
+/// Lets files in until their sizes together reach a limit.
+#[derive(Default)]
+struct Room {
+    used: Mutex<u64>,
+    left: std::sync::Condvar,
+}
+
+/// A place in the room, given back at the end.
+struct Place<'a>(&'a Room, u64);
+
+impl Room {
+    const SIZE: u64 = 96 * 1024 * 1024;
+
+    fn enter(&self, size: u64) -> Place<'_> {
+        let used = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        // A file larger than the room goes in when nobody else is there.
+        let is_full = |used: &mut u64| *used > 0 && *used + size > Self::SIZE;
+        let used = self.left.wait_while(used, is_full);
+        *used.unwrap_or_else(|e| e.into_inner()) += size;
+        Place(self, size)
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        *self.0.used.lock().unwrap_or_else(|e| e.into_inner()) -= self.1;
+        self.0.left.notify_all();
+    }
+}
+
 fn study(
     files: &[Entry],
     options: &Options,
@@ -574,11 +604,15 @@ fn study(
     );
     let programs = Mutex::new(Vec::new());
     on_progress(0, chosen.len());
-    // Three at a time keeps memory use sensible; each one already uses all cores.
+    // Checking a signature is mostly waiting, so many small files go at once.
+    // Their sizes together decide how many, which keeps memory use sensible.
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(3, 12));
+    let room = Room::default();
     std::thread::scope(|scope| {
-        for _ in 0..3 {
+        for _ in 0..workers {
             scope.spawn(|| {
                 while let Some(file) = chosen.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let _place = room.enter(file.size.min(options.max_bytes));
                     // A damaged file could make a parser panic; the others still count.
                     let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
                         analyze_file(&file.path, &options)
@@ -806,7 +840,18 @@ pub(crate) fn bundled<'a>(paths: impl Iterator<Item = &'a str> + Clone) -> Vec<B
 
 /// Libraries that many apps ship, so they don't hold this app's own ideas.
 pub(crate) fn is_common_library(name: &str) -> bool {
-    const STARTS: [&str; 41] = [
+    const STARTS: [&str; 52] = [
+        "exiv2",
+        "pdfium",
+        "magick.n",
+        "libgtk",
+        "libhandy",
+        "libadwaita",
+        "libaom",
+        "libsvtav1",
+        "opengl32sw",
+        "libpng",
+        "mpg123",
         "api-ms-win",
         "vcruntime",
         "msvcp",

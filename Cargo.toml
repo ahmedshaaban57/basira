@@ -39,6 +39,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 windows-registry = "0.101"
 yara-x = { version = "1.25", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp", "default-modules", "parallel-compilation"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 
 [profile.dev]

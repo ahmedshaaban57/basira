@@ -49,6 +49,7 @@ pub fn identify(name: &str, data: &[u8], structure: Option<&Structure>) -> Ident
         built_with: Vec::new(),
         installer: None,
         opened: None,
+        locked: None,
     };
     let (format, description) = detect(name, data, structure, identity.mime.as_deref());
     identity.format = format;
@@ -124,6 +125,41 @@ fn uses(structure: &Structure, framework: &str) -> bool {
     structure.libraries.iter().any(|l| l.starts_with(&path))
 }
 
+/// Names the tool that locked or packed a Windows program, from the names it
+/// gives to the sections. Only for programs that Basira couldn't open.
+pub fn locked(structure: &Structure) -> Option<&'static str> {
+    let names: Vec<&str> = structure.sections.iter().map(|s| s.name.trim()).collect();
+    let has = |start: &str| names.iter().any(|n| n.starts_with(start));
+    let blank = names.iter().filter(|n| n.is_empty()).count();
+    // The newest Themida leaves most names empty, but keeps the one of its start.
+    if has(".themida") || has("Themida") || (blank > 0 && has(".boot") && has(".idata")) {
+        return Some("Themida");
+    }
+    [
+        (".winlice", "WinLicense"),
+        ("WinLicen", "WinLicense"),
+        (".vmp", "VMProtect"),
+        (".enigma", "Enigma Protector"),
+        (".aspack", "ASPack"),
+        (".MPRESS", "MPRESS"),
+        ("PEC2", "PECompact"),
+        (".nsp", "NsPack"),
+        ("petite", "Petite"),
+        (".petite", "Petite"),
+        ("UPX0", "UPX"),
+    ]
+    .into_iter()
+    .find_map(|(start, name)| has(start).then_some(name))
+}
+
+/// Whether ConfuserEx hid the code of a .NET program. It signs its work, and
+/// puts what it hides into a part whose name means nothing.
+pub fn is_confused(data: &[u8], structure: &Structure) -> bool {
+    let usual = |name: &str| name.starts_with('.');
+    memmem::find(data, b"ConfusedByAttribute\0").is_some()
+        && structure.sections.iter().any(|s| !usual(s.name.trim()))
+}
+
 pub fn built_with(data: &[u8], structure: Option<&Structure>) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     if let Some(s) = structure.filter(|s| s.kind == "mach-o") {
@@ -163,7 +199,36 @@ fn installer(data: &[u8], appended: &[u8]) -> Option<String> {
     if !appended.is_empty() && memmem::find(data, b"Inno Setup").is_some() {
         return Some("Inno Setup".to_owned());
     }
-    None
+    carried_zip(data, appended).map(|_| CARRIED.to_owned())
+}
+
+/// What a setup program is called that only holds a ZIP archive.
+pub const CARRIED: &str = "ZIP archive inside";
+
+/// The ZIP archive that makes up most of a program, when it holds programs.
+/// Small setup programs keep the app that way.
+pub fn carried_zip<'a>(data: &'a [u8], appended: &'a [u8]) -> Option<&'a [u8]> {
+    let is_most = |zip: &&[u8]| zip.starts_with(b"PK\x03\x04") && zip.len() > data.len() / 2;
+    let in_resources = || {
+        let program = crate::resources::Program::new(data)?;
+        let kinds = program.entries(program.root()?);
+        let items = kinds.into_iter().flat_map(|k| program.entries(k.1));
+        items
+            .filter_map(|i| program.in_english(i.1))
+            .find(|item| is_most(item))
+    };
+    let zip = Some(appended).filter(is_most).or_else(in_resources)?;
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(zip)).ok()?;
+    let mut names = (0..archive.len().min(5000)).filter_map(|i| archive.name_for_index(i)?.ok());
+    // The last one is how Squirrel, a maker of setup files, keeps an app.
+    let is_program = |name: &str| {
+        [".exe", ".dll", "-full.nupkg"]
+            .iter()
+            .any(|e| name.ends_with(e))
+    };
+    names
+        .any(|name| is_program(&name.to_ascii_lowercase()))
+        .then_some(zip)
 }
 
 fn detect(
@@ -310,9 +375,40 @@ fn is_text(data: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::report::Section;
 
     fn format_of(name: &str, data: &[u8]) -> Format {
         identify(name, data, None).format
+    }
+
+    #[test]
+    fn locks_have_names() {
+        let with = |names: &[&str]| {
+            let section = |name: &&str| Section {
+                name: (*name).to_owned(),
+                ..Section::default()
+            };
+            Structure {
+                sections: names.iter().map(section).collect(),
+                ..Structure::default()
+            }
+        };
+        for (names, lock) in [
+            (
+                &["", "", ".idata", ".themida", ".boot"][..],
+                Some("Themida"),
+            ),
+            (&["", ".idata", ".boot"], Some("Themida")),
+            (&[".text", ".vmp0", ".vmp1"], Some("VMProtect")),
+            (&[".text", ".aspack", ".adata"], Some("ASPack")),
+            (&[".text", ".rdata", ".data", ".rsrc"], None),
+        ] {
+            assert_eq!(locked(&with(names)), lock, "{names:?}");
+        }
+        let mark = b"\0ConfusedByAttribute\0";
+        assert!(is_confused(mark, &with(&["\u{1}x!", ".text", ""])));
+        assert!(!is_confused(mark, &with(&[".text", ".rsrc"])));
+        assert!(!is_confused(b"nothing", &with(&["", ".text"])));
     }
 
     #[test]

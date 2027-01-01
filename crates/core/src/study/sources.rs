@@ -43,6 +43,8 @@ pub enum Kind {
     Readme,
     /// Help and settings that people can read.
     Text,
+    /// A list of the app's own texts with their translations.
+    Labels,
     /// A script that finishes commands in a terminal.
     Completion,
     /// The names in a Unity game's code.
@@ -143,7 +145,10 @@ pub fn visit_file(
             dotnet: report.identity.is_dotnet,
         },
     };
-    visit(source(name, kind, &data));
+    visit(Source {
+        main: true,
+        ..source(name, kind, &data)
+    });
     Ok(Default::default())
 }
 
@@ -169,7 +174,7 @@ fn visit_bundle(
     for (title, content) in bundle.files {
         let place = format!("{name}/{title}");
         let lower = title.to_ascii_lowercase();
-        if how == How::PyInstaller && lower.ends_with(".py") {
+        if matches!(how, How::PyInstaller | How::Nuitka) && lower.ends_with(".py") {
             let start = all.len();
             all.extend(content);
             inner.push((title, start, all.len()));
@@ -199,7 +204,7 @@ fn visit_bundle(
     let others = bundle.packages.len();
     if others > 0 {
         let kind = match how {
-            How::PyInstaller => "Python package",
+            How::PyInstaller | How::Nuitka => "Python package",
             _ => "Program library",
         };
         let place = format!("{name} (packed inside)");
@@ -250,8 +255,16 @@ pub fn visit_folder(
         let is_logic = report.logic.iter().any(|l| l.path == f.relative);
         (!is_logic, is_library)
     });
+    let own_texts = files
+        .iter()
+        .filter(|f| guests.has_own_labels(&f.relative))
+        .max_by_key(|f| (f.size, std::cmp::Reverse(&f.relative)))
+        .map(|f| &f.relative);
     for file in order {
-        if guests.holds(&file.relative) || old.iter().any(|o| file.relative.starts_with(o)) {
+        if guests.holds(&file.relative)
+            || guests.is_pythons(&file.relative)
+            || old.iter().any(|o| file.relative.starts_with(o))
+        {
             continue;
         }
         let inside = package.as_ref().and_then(|p| {
@@ -261,6 +274,10 @@ pub fn visit_folder(
         let name = inside.unwrap_or(&file.relative);
         let kind = if inside.is_some() && name.ends_with(".rb") && !name.contains("test/") {
             Some(Kind::Text)
+        } else if own_texts == Some(&file.relative) {
+            Some(Kind::Labels)
+        } else if guests.is_own_python(&file.relative) {
+            Some(Kind::Program { dotnet: false })
         } else {
             choose(name, report, electron)
                 .or_else(|| choose(&file.relative, report, electron))
@@ -309,7 +326,8 @@ pub fn visit_folder(
                     });
                 };
                 if let Ok(data) = read(path, MAX_FILE) {
-                    let main = report.logic.iter().any(|l| l.path == *name);
+                    let main =
+                        report.logic.iter().any(|l| l.path == *name) || guests.is_own_python(name);
                     let is_program = matches!(kind, Kind::Program { .. });
                     if is_program
                         && !guests.is_foreign(name)
@@ -334,7 +352,7 @@ pub fn visit_folder(
                             None => shown,
                         };
                         visit(Source {
-                            main: report.logic.iter().any(|l| l.path == *name),
+                            main,
                             // Beside its own package, only its main program is the app.
                             foreign: guests.is_foreign(name)
                                 || !is_ours(name) && !report.logic.iter().any(|l| l.path == *name),
@@ -466,6 +484,16 @@ fn old_versions(files: &[folder::Entry]) -> Vec<String> {
     copies.into_iter().map(|c| c.1).collect()
 }
 
+/// First parts of names that many different apps and libraries share.
+const MAKERS: [&str; 6] = [
+    "microsoft",
+    "system",
+    "windows",
+    "google",
+    "amazon",
+    "mozilla",
+];
+
 /// Tells the app's own files from what others made.
 struct Guests<'a> {
     folders: Vec<folder::Bundled>,
@@ -474,6 +502,11 @@ struct Guests<'a> {
     main: Option<(String, String)>,
     /// Letters of the names of its main programs, such as `pcmanager`.
     names: Vec<String>,
+    /// The same names whole and however short, and the name of the app.
+    whole: Vec<String>,
+    /// The folder with the parts of Python, when the app's own code is beside
+    /// them, such as `lib/`.
+    python: Option<String>,
 }
 
 fn letters(text: &Option<String>) -> String {
@@ -482,6 +515,55 @@ fn letters(text: &Option<String>) -> String {
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+/// Letters of a file's name without its ending.
+fn own_stem(path: &str) -> String {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let stem = file.rsplit_once('.').map_or(file, |f| f.0);
+    letters(&Some(stem.to_owned()))
+}
+
+fn whole_names(report: &FolderReport) -> Vec<String> {
+    let stems = report.logic.iter().map(|l| own_stem(&l.path));
+    let mut names: Vec<String> = stems.chain([letters(&Some(report.name.clone()))]).collect();
+    names.retain(|n| n.len() >= 3 && !MAKERS.contains(&&**n));
+    names
+}
+
+/// The folder with the parts of Python, when the app's own code is beside them.
+fn python_folder<'a>(
+    files: impl Iterator<Item = &'a str> + Clone,
+    own: &[String],
+) -> Option<String> {
+    let marks = ["encodings/__init__.pyc", "encodings/__init__.py"];
+    let folder = files.clone().find_map(|f| {
+        let f = f.to_ascii_lowercase();
+        Some(marks.iter().find_map(|m| f.strip_suffix(m))?.to_owned())
+    });
+    let folder = folder.filter(|f| f.ends_with('/'))?;
+    let mut inside = files.filter_map(|f| {
+        let path = f.to_ascii_lowercase();
+        path.strip_prefix(&*folder).map(str::to_owned)
+    });
+    inside.any(|i| is_in_own_folder(&i, own)).then_some(folder)
+}
+
+/// Tells which names of files are Python's and its libraries', not the app's.
+pub fn pythons_own(report: &FolderReport, names: &[String]) -> impl Fn(&str) -> bool {
+    let own = whole_names(report);
+    let folder = python_folder(names.iter().map(String::as_str), &own);
+    move |path| {
+        let path = path.to_ascii_lowercase();
+        let inside = folder.as_ref().and_then(|f| path.strip_prefix(&**f));
+        inside.is_some_and(|i| !is_in_own_folder(i, &own))
+    }
+}
+
+/// Whether the first folder of this path has one of the names.
+fn is_in_own_folder(path: &str, names: &[String]) -> bool {
+    let folder = path.split_once('/').map(|p| letters(&Some(p.0.to_owned())));
+    folder.is_some_and(|f| names.contains(&f))
 }
 
 impl<'a> Guests<'a> {
@@ -502,10 +584,23 @@ impl<'a> Guests<'a> {
                 ));
                 // Microsoft writes `MSPaint` in one place and `Paint` in another.
                 let name = name.strip_prefix("ms").unwrap_or(&name).to_owned();
-                (name.len() >= 7).then_some(name)
+                // `Garden.Launcher.exe` belongs to an app whose code is `Garden.dll`.
+                let first = file
+                    .split('.')
+                    .next()
+                    .filter(|_| file.matches('.').count() > 1);
+                let first = first.map(|f| letters(&Some(f.to_owned())));
+                let first = first.filter(|f| f.len() >= 5 && !MAKERS.contains(&&**f));
+                Some([(name.len() >= 7).then_some(name), first])
             })
+            .flatten()
+            .flatten()
             .collect();
+        let whole = whole_names(report);
+        let python = python_folder(files.iter().map(|f| f.relative.as_str()), &whole);
         Self {
+            whole,
+            python,
             folders: folder::bundled(files.iter().map(|f| f.relative.as_str())),
             report,
             main,
@@ -516,6 +611,32 @@ impl<'a> Guests<'a> {
     fn holds(&self, path: &str) -> bool {
         let path = path.to_ascii_lowercase();
         self.folders.iter().any(|b| path.starts_with(&b.folder))
+    }
+
+    /// Whether a file came with Python, in an app that keeps its own code beside it.
+    fn is_pythons(&self, path: &str) -> bool {
+        let path = path.to_ascii_lowercase();
+        let inside = self.python.as_ref().and_then(|p| path.strip_prefix(&**p));
+        // The names of libraries are still wanted, so only the rest is left out.
+        inside.is_some_and(|i| !is_in_own_folder(i, &self.whole) && !i.contains(".dist-info/"))
+            && !path.ends_with(".dll")
+            && !path.ends_with(".pyd")
+    }
+
+    /// The app's own Python code, which is beside Python's.
+    fn is_own_python(&self, path: &str) -> bool {
+        let path = path.to_ascii_lowercase();
+        let inside = self.python.as_ref().and_then(|p| path.strip_prefix(&**p));
+        (path.ends_with(".pyc") || path.ends_with(".py"))
+            && inside.is_some_and(|i| is_in_own_folder(i, &self.whole))
+    }
+
+    /// Whether this is a list of translations for the app itself.
+    fn has_own_labels(&self, path: &str) -> bool {
+        let lower = path.to_ascii_lowercase();
+        lower.ends_with(".mo")
+            && lower.contains("/lc_messages/")
+            && self.whole.contains(&own_stem(&lower))
     }
 
     /// Whether a file has the app's own name in its name.
@@ -538,6 +659,10 @@ impl<'a> Guests<'a> {
         let lower = path.to_ascii_lowercase();
         // What a Mac or iPhone app brings along.
         if lower.contains(".framework/") {
+            return true;
+        }
+        let python = self.python.as_ref().and_then(|p| lower.strip_prefix(&**p));
+        if python.is_some_and(|inside| !is_in_own_folder(inside, &self.whole)) {
             return true;
         }
         let is_library = lower.ends_with(".dll");
@@ -647,6 +772,7 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
     }
     if matches!(name, "package.json" | "app-update.yml")
         || name.ends_with(".deps.json")
+        || (name.ends_with(".nuspec") && depth == 0)
         || (name == "metadata" && path.contains(".dist-info/"))
     {
         return Some(Kind::Data);
@@ -683,6 +809,14 @@ fn choose(relative: &str, report: &FolderReport, electron: bool) -> Option<Kind>
         .iter()
         .any(|f| path.starts_with(f) || path.contains(&format!("/{f}")));
     if is_translation && !name.starts_with("en") && !path.contains("/en") {
+        return None;
+    }
+    // The texts of Windows itself, which some apps bring along.
+    if name.ends_with(".pri")
+        && ["windows.", "microsoft."]
+            .iter()
+            .any(|m| name.starts_with(m))
+    {
         return None;
     }
     if name == "appxmanifest.xml" {
@@ -913,7 +1047,12 @@ fn is_translated(name: &str) -> bool {
 fn ends_with_a_language(name: &str) -> bool {
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     let last = stem.rsplit_once(['-', '_', '.']).map(|(_, last)| last);
+    // `App.ar-SA.pri` names the region too.
+    let whole = stem.rsplit_once('.').map(|(_, last)| last);
     last.is_some_and(|word| word.len() > 3 && is_translated(&format!("x.{word}")))
+        || whole.is_some_and(|w| {
+            w.contains(['-', '_']) && is_language_code(w) && !w.eq_ignore_ascii_case("en-us")
+        })
 }
 
 /// An Electron archive for tests: a list, then the files one after another.
@@ -1017,10 +1156,60 @@ mod tests {
             report: &report,
             main: Some(("notes".into(), "exampleltd".into())),
             names: Vec::new(),
+            whole: Vec::new(),
+            python: None,
         };
         let foreign = report.programs.iter().map(|p| &*p.path);
         let foreign: Vec<_> = foreign.filter(|p| guests.is_foreign(p)).collect();
         assert_eq!(foreign, ["zip.dll", "nameless.dll"]);
+    }
+
+    #[test]
+    fn a_library_with_the_apps_first_name_is_its_own() {
+        let report = FolderReport {
+            logic: serde_json::from_value(serde_json::json!([
+                {"path": "Garden.Launcher.exe", "points": 1, "reasons": []},
+                {"path": "Microsoft.Tool.exe", "points": 1, "reasons": []},
+            ]))
+            .unwrap(),
+            ..FolderReport::default()
+        };
+        let guests = Guests::new(&report, &[]);
+        assert!(guests.has_own_name("Garden.dll"));
+        assert!(guests.has_own_name("Garden.Core.dll"));
+        assert!(!guests.has_own_name("Microsoft.Extensions.dll"));
+        assert!(!guests.has_own_name("Zip.dll"));
+    }
+
+    #[test]
+    fn an_apps_own_python_code_is_told_from_pythons() {
+        let report = FolderReport {
+            logic: serde_json::from_value(serde_json::json!([
+                {"path": "garden.exe", "points": 1, "reasons": []},
+            ]))
+            .unwrap(),
+            ..FolderReport::default()
+        };
+        let entry = |relative: &str| folder::Entry {
+            path: relative.into(),
+            relative: relative.to_owned(),
+            size: 1,
+            online_only: false,
+        };
+        let python = ["lib/encodings/__init__.pyc", "lib/email/guide.rst"];
+        let mut files: Vec<_> = python.iter().map(|f| entry(f)).collect();
+        // Without code under the app's name, nobody can tell which is which.
+        assert!(!Guests::new(&report, &files).is_pythons(python[1]));
+        files.push(entry("lib/garden/garden.pyc"));
+        let guests = Guests::new(&report, &files);
+        assert!(guests.is_pythons(python[1]));
+        assert!(!guests.is_pythons("garden.exe"));
+        assert!(guests.is_foreign("lib/libaom.dll"));
+        assert!(!guests.is_foreign("garden.exe"));
+        assert!(guests.is_own_python("lib/garden/garden.pyc"));
+        assert!(!guests.is_own_python("lib/json/garden.pyc"));
+        assert!(guests.has_own_labels("share/locale/de/LC_MESSAGES/garden.mo"));
+        assert!(!guests.has_own_labels("share/locale/de/LC_MESSAGES/gtk30.mo"));
     }
 
     #[test]

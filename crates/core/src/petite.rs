@@ -186,7 +186,15 @@ pub fn unpack(data: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let second = inflate(&packed, from, length)?;
-    let list = between(&second, b"\xba", if outer.is_64 { b"\x48\x03" } else { b"\x03\x54" })?;
+    let list = between(
+        &second,
+        b"\xba",
+        if outer.is_64 {
+            b"\x48\x03"
+        } else {
+            b"\x03\x54"
+        },
+    )?;
     let real_entry = between(&second, b"\xb0\xe9\xaa\xb8", b"\xab")?;
     let real_entry = (entry as u32 + 5).wrapping_add(real_entry as u32) as usize;
 
@@ -225,7 +233,15 @@ pub fn unpack(data: &[u8]) -> Option<Vec<u8>> {
     }
     let borrowed = between(&second, b"\x8d\xb5", b"\x83\x3e")
         .and_then(|list| imports(&image, list, table, outer.is_64));
-    if let Some(list) = between(&second, b"\x8d\x8d", if outer.is_64 { b"\x48\x8b" } else { b"\x8b\xf9" }) {
+    if let Some(list) = between(
+        &second,
+        b"\x8d\x8d",
+        if outer.is_64 {
+            b"\x48\x8b"
+        } else {
+            b"\x8b\xf9"
+        },
+    ) {
         relocate(&mut image, list, &outer);
     }
     parts.sort_by_key(|p| p.address);
@@ -334,7 +350,12 @@ fn write(
             .min(next.unwrap_or(image.len()));
         let bytes = image.get(section.address..end)?.to_vec();
         let flags = number(data, at + 36)? as u32;
-        rows.push((data[at..at + 8].try_into().ok()?, section.address, bytes, flags));
+        rows.push((
+            data[at..at + 8].try_into().ok()?,
+            section.address,
+            bytes,
+            flags,
+        ));
     }
     let mut table = (0, 0);
     if let Some(list) = borrowed {
@@ -473,7 +494,11 @@ mod tests {
     fn program(is_64: bool) -> Vec<u8> {
         let mut text = Vec::new();
         for i in 0..1500 {
-            let line = format!("Pocket Garden plants tree {} in row {}\0", i * 7919 % 1000, i % 13);
+            let line = format!(
+                "Pocket Garden plants tree {} in row {}\0",
+                i * 7919 % 1000,
+                i % 13
+            );
             text.extend_from_slice(line.as_bytes());
         }
         // A jump at 16 to 0x0155 (16 + 5 + 0x140), as Petite writes it, and an address at 32.
@@ -506,7 +531,12 @@ mod tests {
         put(0x20, b"\x8d\xb5", 0x20000, b"\x83\x3e");
         put(0x40, b"\x8d\x8d", 0x20180, wide);
         let entry = 0x30010u32;
-        put(0x60, b"\xb0\xe9\xaa\xb8", 0x1040u32.wrapping_sub(entry + 5), b"\xab");
+        put(
+            0x60,
+            b"\xb0\xe9\xaa\xb8",
+            0x1040u32.wrapping_sub(entry + 5),
+            b"\xab",
+        );
         let (one, two) = (pack(&text), pack(&lists));
         let rows = [
             (0x1000, text.len() as u32, 0x1000, 0x1f000 | 1, 0x20u8),
@@ -592,7 +622,9 @@ mod tests {
     #[test]
     fn packing_and_opening_gives_the_same_bytes() {
         let small: Vec<u8> = (0..9000u32).map(|i| (i * i / 7 % 97) as u8).collect();
-        let big: Vec<u8> = (0..90_000u32).map(|i| (i / 300 * (i % 300)) as u8).collect();
+        let big: Vec<u8> = (0..90_000u32)
+            .map(|i| (i / 300 * (i % 300)) as u8)
+            .collect();
         for plain in [&b"a"[..], b"aaaaaaaaaaaaaaaaaaaa", &small, &big] {
             let packed = pack(plain);
             assert!(inflate(&packed, 0, plain.len()).unwrap() == plain);
@@ -608,13 +640,26 @@ mod tests {
             assert_eq!(number(&open, 64 + 40), Some(0x1040));
             let text = header.section(&open, 0).unwrap();
             let text = &open[text.file_offset..][..text.file_size];
-            assert_eq!(text[16..21], [0xe8, 0x40, 1, 0, 0], "the jump is a normal one");
+            assert_eq!(
+                text[16..21],
+                [0xe8, 0x40, 1, 0, 0],
+                "the jump is a normal one"
+            );
             assert_eq!(text[32..36], 0x40_1234u32.to_le_bytes());
 
             let report = analyze_bytes("garden.exe", &packed, &Options::default());
             assert_eq!(report.identity.opened.as_deref(), Some("Petite"));
-            let texts: Vec<_> = report.strings.items.iter().map(|s| s.text.as_str()).collect();
-            assert!(texts.iter().any(|t| t.contains("Pocket Garden plants tree")));
+            let texts: Vec<_> = report
+                .strings
+                .items
+                .iter()
+                .map(|s| s.text.as_str())
+                .collect();
+            assert!(
+                texts
+                    .iter()
+                    .any(|t| t.contains("Pocket Garden plants tree"))
+            );
             let imports = &report.structure.unwrap().imports;
             let names: Vec<_> = imports.groups.iter().map(|i| format!("{i:?}")).collect();
             assert!(names.iter().any(|n| n.contains("connect")), "{names:?}");

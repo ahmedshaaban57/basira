@@ -4,9 +4,11 @@
 pub mod compare;
 mod evidence;
 pub mod features;
+mod labels;
 pub mod markdown;
 mod package;
 pub mod secrets;
+mod slices;
 pub(crate) mod sources;
 pub mod steps;
 mod texts;
@@ -250,12 +252,9 @@ fn visit(
 }
 
 pub fn study(subject: Subject, definitions: &[Definition], deep: bool) -> crate::Result<Study> {
-    let Subject::File(report, path) = subject else {
-        return study_one(subject, definitions, deep);
-    };
-    let (package, problems) = package::open(report, path);
+    let (package, problems) = package::of(subject);
     let mut study = match &package {
-        Some(package) => {
+        Some((package, report)) => {
             let mut study = study_one(package.subject(), definitions, deep)?;
             package.describe(&mut study, report);
             study
@@ -282,6 +281,10 @@ fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
         }
     }
     let guests = folder::bundled(names.iter().map(String::as_str));
+    if let Subject::Folder(report) = subject {
+        let is_pythons = sources::pythons_own(report, &names);
+        found.paths.retain(|path| !is_pythons(path));
+    }
     match subject {
         Subject::File(report, _) => from_report(report, definitions, &mut found),
         Subject::Folder(report) => from_folder(report, &guests, &mut found),
@@ -373,6 +376,7 @@ fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
     evidence::tidy_options(&mut found.parts.commands);
     if let Subject::Folder(report) = subject {
         found.parts.programs = programs(report, &guests);
+        found.parts.programs.extend(add_ons(&found.paths));
     }
     Ok(Study {
         schema_version: SCHEMA_VERSION.to_owned(),
@@ -395,6 +399,50 @@ fn study_one(subject: Subject, definitions: &[Definition], deep: bool) -> crate:
         orders: found.texts.orders(),
         unknowns: unknowns(subject, deep, notes, &guests),
     })
+}
+
+/// The parts of an app that is made of many, each named after what it does:
+/// `Garden.Plugin.TreeViewer.dll` and its neighbours.
+fn add_ons(paths: &[String]) -> Vec<Part> {
+    const LEAST: usize = 6;
+    let mut groups: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
+        Default::default();
+    for path in paths {
+        let file = path.rsplit('/').next().unwrap_or(path);
+        let Some(stem) = file.strip_suffix(".dll") else {
+            continue;
+        };
+        if let Some((group, last)) = stem.rsplit_once('.')
+            && last.len() > 2
+            && last.starts_with(|c: char| c.is_ascii_uppercase())
+        {
+            groups.entry(group).or_default().insert(last);
+        }
+    }
+    // `PDFViewer` is shown as `PDF Viewer`.
+    let spaced = |name: &str| {
+        let letters: Vec<char> = name.chars().collect();
+        let mut out = String::new();
+        for (i, c) in letters.iter().enumerate() {
+            let small = |at: Option<&char>| at.is_some_and(|c| c.is_lowercase());
+            let is_new = small(i.checked_sub(1).and_then(|b| letters.get(b)))
+                || i > 0 && small(letters.get(i + 1));
+            if c.is_uppercase() && is_new {
+                out.push(' ');
+            }
+            out.push(*c);
+        }
+        out
+    };
+    groups.retain(|_, parts| parts.len() >= LEAST);
+    groups
+        .into_iter()
+        .take(3)
+        .map(|(group, parts)| {
+            let parts: Vec<String> = parts.into_iter().take(40).map(spaced).collect();
+            Part::seen(&format!("{group}, its parts: {}", parts.join(", ")), group)
+        })
+        .collect()
 }
 
 /// Whether an Electron app keeps its screens in a second archive or beside the
@@ -1024,6 +1072,9 @@ fn stack(subject: Subject) -> Vec<Runtime> {
     if i.is_pyinstaller {
         add("Python", "It was packed with PyInstaller.");
     }
+    if i.opened.as_deref() == Some("Nuitka") {
+        add("Python", "It was made into a program with Nuitka.");
+    }
     let has = |name: &str| {
         let libs = report.apk.iter().flat_map(|a| &a.native_libs);
         libs.into_iter().any(|l| l.ends_with(name))
@@ -1080,6 +1131,11 @@ fn unknowns(
                 };
                 add(format!(
                     "This is an installer ({kind}). The app inside it is packed, so this mostly describes the installer.{seen} Study the installed app's folder instead."
+                ));
+            }
+            if let Some(lock) = &report.identity.locked {
+                add(format!(
+                    "Its code is locked with {lock}, and only opens while the program runs. Basira never runs programs, so most of its features stay hidden."
                 ));
             }
             for warning in report.apk.iter().flat_map(|a| &a.warnings) {
@@ -1229,12 +1285,10 @@ pub fn tool_name(id: &str) -> &str {
 
 /// Looks for any text in names, libraries, functions and contents.
 pub fn search(subject: Subject, text: &str) -> crate::Result<Vec<Hit>> {
-    if let Subject::File(report, path) = subject
-        && let (Some(package), _) = package::open(report, path)
-    {
-        return search_one(package.subject(), text);
+    match package::of(subject).0 {
+        Some((package, _)) => search_one(package.subject(), text),
+        None => search_one(subject, text),
     }
-    search_one(subject, text)
 }
 
 fn search_one(subject: Subject, text: &str) -> crate::Result<Vec<Hit>> {

@@ -1,5 +1,5 @@
 //! Opens programs that carry other files inside: Python apps made with
-//! PyInstaller, .NET apps published as one file, and .NET apps that keep their
+//! PyInstaller or Nuitka, .NET apps published as one file, and .NET apps that keep their
 //! libraries inside with Costura. Everything is only read, never run.
 
 use crate::structure;
@@ -16,6 +16,7 @@ pub enum How {
     PyInstaller,
     OneFileDotnet,
     Costura,
+    Nuitka,
 }
 
 impl How {
@@ -24,6 +25,7 @@ impl How {
             How::PyInstaller => "PyInstaller",
             How::OneFileDotnet => ".NET's one-file format",
             How::Costura => "Costura",
+            How::Nuitka => "Nuitka",
         }
     }
 }
@@ -84,6 +86,7 @@ fn part(data: &[u8], start: usize, size: usize) -> Option<&[u8]> {
 pub fn open(name: &str, data: &[u8]) -> Option<Bundle> {
     let bundle = python(name, data)
         .or_else(|| one_file(name, data))
+        .or_else(|| nuitka(name, data))
         .or_else(|| costura(name, data))?;
     bundle.holds_something().then_some(bundle)
 }
@@ -418,6 +421,248 @@ fn is_pythons_own(name: &str) -> bool {
     OWN.contains(&format!(" {name} "))
 }
 
+// ---- Nuitka ----
+
+/// Nuitka turns Python into a normal program. As one file, that program and its
+/// libraries are in an archive, among the resources or at the end of the file.
+/// Older versions write `KA`, a letter for the kind, and then name, size and
+/// contents of each file. Newer ones write all names and sizes first.
+fn nuitka(name: &str, data: &[u8]) -> Option<Bundle> {
+    let mut files = nuitka_archives(data).into_iter().find_map(nuitka_files)?;
+    // The program itself has the name of the app, and the largest text store.
+    let plain = |title: &str| letters(title.rsplit_once('.').map_or(title, |t| t.0));
+    let file = name.rsplit('/').next().unwrap_or(name);
+    let at = files
+        .iter()
+        .position(|f| plain(&f.0) == plain(file) && f.1.starts_with(b"MZ"))
+        .or_else(|| files.iter().position(|f| f.1.starts_with(b"MZ")))?;
+    let (title, app) = files.swap_remove(at);
+    let mut bundle = Bundle {
+        how: How::Nuitka,
+        files: Vec::new(),
+        packages: Vec::new(),
+    };
+    let modules = nuitka_modules(&app);
+    // The module that starts is the app's own.
+    let (scripts, modules) = modules
+        .into_iter()
+        .filter(|(name, _)| !is_pythons_own(name.split('.').next().unwrap_or(name)))
+        .partition(|(name, _)| name == "__main__");
+    sort_python(name, scripts, modules, &mut bundle);
+    if bundle.files.is_empty() {
+        bundle.files.push((title, app));
+    }
+    let names = files.into_iter().map(|(title, _)| (title, Vec::new()));
+    bundle.files.extend(names.take(MOST_FILES));
+    Some(bundle)
+}
+
+/// How data packed with Zstandard begins.
+const SQUEEZED: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+
+/// The places where the archive can be.
+fn nuitka_archives(data: &[u8]) -> Vec<&[u8]> {
+    let program = crate::resources::Program::new(data);
+    let inside = program.iter().flat_map(|program| {
+        let raw = program.of_kind(10).into_iter();
+        raw.filter_map(|(_, entry)| program.in_english(entry))
+    });
+    let end = signed_end(data).unwrap_or(data.len());
+    let attached = end.checked_sub(8).and_then(|end| {
+        let start = end.checked_sub(eight(data, end)?)?;
+        Some(&data[start..end])
+    });
+    // The newest versions keep it among the program's fixed values. There the
+    // list ends where the squeezed part begins, and its size stands in front.
+    let hidden = memmem::find_iter(data, &SQUEEZED)
+        .take(50)
+        .find_map(|body| {
+            // The list ends with the last letter of a name and a zero, both wide.
+            let end = part(data, body.checked_sub(4)?, 4)?;
+            if end[0] == 0 || end[1..] != [0; 3] {
+                return None;
+            }
+            let list_end = body.checked_sub(16)?;
+            (list_end.saturating_sub(1 << 20)..=list_end)
+                .rev()
+                .find(|start| eight(data, *start) == Some(list_end - start) && *start < list_end)
+                .map(|start| &data[start..])
+                .filter(|found| has_nuitka_head(found))
+        });
+    let known = inside.chain(attached).filter(|d| has_nuitka_head(d));
+    known.chain(hidden).collect()
+}
+
+/// Whether a program carries such an archive, without opening it.
+pub fn is_nuitka(data: &[u8]) -> bool {
+    !nuitka_archives(data).is_empty()
+}
+
+fn has_nuitka_head(data: &[u8]) -> bool {
+    if data.starts_with(b"KAX") || data.starts_with(b"KAY") {
+        return true;
+    }
+    let data = data.strip_prefix(b"KAYKAY!").unwrap_or(data);
+    let list = eight(data, 0).and_then(|size| part(data, 16, size));
+    let fits = |list: &[u8]| {
+        [16, 12]
+            .iter()
+            .any(|head| nuitka_list(list, *head).is_some())
+    };
+    list.is_some_and(fits)
+}
+
+/// Where the program ends and its signature begins.
+fn signed_end(data: &[u8]) -> Option<usize> {
+    let header = little(data, 60)?;
+    let wide = part(data, header + 24, 2)? == [0x0b, 2];
+    let place = header + 24 + if wide { 144 } else { 128 };
+    little(data, place).filter(|at| *at > 0 && *at <= data.len())
+}
+
+fn nuitka_files(data: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+    let open = |stream: &[u8], room: &mut Room| match stream.starts_with(&SQUEEZED) {
+        true => {
+            let reader =
+                ruzstd::decoding::StreamingDecoder::new_with_max_window_size(stream, 256 << 20)
+                    .ok()?;
+            room.take(reader)
+        }
+        false => room.take(stream),
+    };
+    let mut room = Room(MOST);
+    let mut files = Vec::new();
+    if data.starts_with(b"KAX") || data.starts_with(b"KAY") && !data.starts_with(b"KAYKAY!") {
+        let all = open(&data[3..], &mut room)?;
+        // Some versions have a checksum after the size. Only the right way to
+        // read the list arrives at its end.
+        let read = |gap: usize| {
+            let (mut at, mut files) = (0, Vec::new());
+            while files.len() < MOST_FILES {
+                let title = wide_text(&all, &mut at)?;
+                if title.is_empty() {
+                    return Some(files);
+                }
+                let start = at + 8 + gap;
+                let size = eight(&all, at)?;
+                files.push((title.replace('\\', "/"), part(&all, start, size)?.to_vec()));
+                at = start + size;
+            }
+            Some(files)
+        };
+        files = read(0).or_else(|| read(4))?;
+    } else {
+        // Only test versions have this mark.
+        let data = data.strip_prefix(b"KAYKAY!").unwrap_or(data);
+        let (names, body) = (eight(data, 0)?, eight(data, 8)?);
+        let list = part(data, 16, names)?;
+        let body = part(data, 16 + names, body)?;
+        let entries = [16, 12]
+            .into_iter()
+            .find_map(|head| nuitka_list(list, head))?;
+        let all = open(body, &mut room)?;
+        let mut at = 0;
+        for (title, size) in entries {
+            let Some(content) = part(&all, at, size) else {
+                break;
+            };
+            files.push((title, content.to_vec()));
+            at += size;
+        }
+    }
+    (!files.is_empty()).then_some(files)
+}
+
+fn likely_name(text: &str) -> bool {
+    !text.is_empty() && !text.contains(|c: char| c.is_control() || "<>|*?\"".contains(c))
+}
+
+/// A text with two bytes for each letter, up to a zero.
+fn wide_text(data: &[u8], at: &mut usize) -> Option<String> {
+    let letters = data.get(*at..)?.as_chunks::<2>().0;
+    let length = letters.iter().take(4096).position(|l| *l == [0, 0])?;
+    *at += length * 2 + 2;
+    let letters = letters[..length].iter().map(|l| u16::from_le_bytes(*l));
+    Some(String::from_utf16_lossy(&letters.collect::<Vec<_>>()))
+}
+
+/// The names and sizes in front of newer archives. `head` is how many bytes
+/// stand before each name.
+fn nuitka_list(list: &[u8], head: usize) -> Option<Vec<(String, usize)>> {
+    let (mut at, mut found) = (0, Vec::new());
+    loop {
+        let flags = little(list, at)?;
+        let size = eight(list, at + head - 8)?;
+        at += head;
+        let title = wide_text(list, &mut at).filter(|t| likely_name(t))?;
+        // 1 is a program, 2 a link and 4 the last one.
+        if flags > 7 || size > MOST || found.len() >= MOST_FILES {
+            return None;
+        }
+        if flags & 2 != 0 {
+            wide_text(list, &mut at)?;
+        }
+        found.push((title.replace('\\', "/"), size));
+        if flags & 4 != 0 {
+            return (at == list.len()).then_some(found);
+        }
+    }
+}
+
+/// The modules in a program made by Nuitka, with their fixed texts. They stand
+/// one after the other: a name, a size, and that many bytes.
+fn nuitka_modules(app: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let module = |at: usize| {
+        let name = app.get(at..)?;
+        let length = name.iter().take(300).position(|b| *b == 0)?;
+        let text = std::str::from_utf8(&name[..length]).ok()?;
+        let fits = |c: char| c.is_alphanumeric() || "._-".contains(c);
+        let size = little(app, at + length + 1)?;
+        let start = at + length + 5;
+        let content = part(app, start, size)?;
+        text.chars()
+            .all(fits)
+            .then_some((text, content, start + size))
+    };
+    // Every app has this one, and it isn't the first.
+    let mark = b"__main__\0";
+    let (mut best, mut largest) = (Vec::new(), 0);
+    for found in memmem::find_iter(app, mark).take(50) {
+        let (mut at, mut list) = (found, Vec::new());
+        while let Some((name, content, end)) = module(at).filter(|m| !m.0.is_empty()) {
+            list.push((name.to_owned(), nuitka_texts(content)));
+            at = end;
+            if list.len() >= MOST_FILES {
+                break;
+            }
+        }
+        // The same word also stands in other places, with nothing behind it.
+        if at - found > largest {
+            (best, largest) = (list, at - found);
+        }
+    }
+    best
+}
+
+/// The texts among a module's fixed values, stored the way `python_texts` reads
+/// them. Each begins with `u`, or `a` for a name, and ends with a zero.
+fn nuitka_texts(content: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for piece in content.split(|b| *b == 0) {
+        let text = piece.iter().enumerate().find_map(|(at, tag)| {
+            let text = std::str::from_utf8(&piece[at + 1..]).ok()?;
+            let reads = !text.chars().any(|c| c.is_control() && !c.is_whitespace());
+            (matches!(tag, b'u' | b'a') && reads && text.len() > 1).then_some(text)
+        });
+        if let Some(text) = text {
+            out.push(b'u');
+            out.extend((text.len() as u32).to_le_bytes());
+            out.extend_from_slice(text.as_bytes());
+        }
+    }
+    out
+}
+
 // ---- .NET as one file ----
 
 /// The mark in the program that starts such an app. It is kept in two parts, so
@@ -695,6 +940,95 @@ mod tests {
         out.extend((list.len() as u32).to_be_bytes());
         out.extend([0; 68]);
         out
+    }
+
+    fn wide(text: &str) -> Vec<u8> {
+        let letters = text.encode_utf16().chain([0]);
+        letters.flat_map(u16::to_le_bytes).collect()
+    }
+
+    /// The program inside an app made by Nuitka.
+    fn nuitka_app() -> Vec<u8> {
+        let mut app = b"MZ code \0release\0__main__\0\0\0\0\0\0\0\0x\xff\xff\xff".to_vec();
+        for (name, content) in [
+            ("__main__", &b"\x02\0uWater the plants\0agarden\0."[..]),
+            ("garden.beds", b"\x01\0uOne bed for each season\0."),
+            ("json.decoder", b"\x01\0uPython's own\0."),
+        ] {
+            app.extend([name.as_bytes(), b"\0"].concat());
+            app.extend((content.len() as u32).to_le_bytes());
+            app.extend(content);
+        }
+        app
+    }
+
+    fn old_nuitka(checksum: bool) -> Vec<u8> {
+        let mut list = Vec::new();
+        for (name, content) in [
+            ("garden.exe", nuitka_app()),
+            ("python313.dll", b"MZ".to_vec()),
+        ] {
+            list.extend(wide(name));
+            list.extend((content.len() as u64).to_le_bytes());
+            list.extend(vec![7; if checksum { 4 } else { 0 }]);
+            list.extend(content);
+        }
+        list.extend([0; 2]);
+        let mut out = vec![0; 300];
+        out[..2].copy_from_slice(b"MZ");
+        out[60] = 64;
+        let start = out.len();
+        out.extend(b"KAY");
+        out.extend(squeeze_new(&list));
+        out.extend(((out.len() - start) as u64).to_le_bytes());
+        out
+    }
+
+    fn squeeze_new(data: &[u8]) -> Vec<u8> {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+        compress_to_vec(data, CompressionLevel::Uncompressed)
+    }
+
+    fn new_nuitka() -> Vec<u8> {
+        let (app, mut list) = (nuitka_app(), Vec::new());
+        for (flags, name, size) in [(1u32, "garden.dll", app.len()), (4, "python313.dll", 2)] {
+            list.extend(flags.to_le_bytes());
+            list.extend((size as u64).to_le_bytes());
+            list.extend(wide(name));
+        }
+        let body = squeeze_new(&[&app[..], b"MZ"].concat());
+        let mut out = b"MZ other values".to_vec();
+        out.extend((list.len() as u64).to_le_bytes());
+        out.extend((body.len() as u64).to_le_bytes());
+        out.extend([list, body, vec![9; 50]].concat());
+        out
+    }
+
+    #[test]
+    fn nuitka_apps_are_opened() {
+        for data in [old_nuitka(false), old_nuitka(true), new_nuitka()] {
+            assert!(is_nuitka(&data));
+            let bundle = open("garden.exe", &data).unwrap();
+            assert_eq!(bundle.how, How::Nuitka);
+            let names: Vec<&str> = bundle.files.iter().map(|f| f.0.as_str()).collect();
+            assert!(names.contains(&"python313.dll"), "{names:?}");
+            let all: Vec<u8> = bundle.files.iter().flat_map(|f| f.1.clone()).collect();
+            let has = |text: &str| memmem::find(&all, text.as_bytes()).is_some();
+            assert!(has("Water the plants") && !has("Python's own"));
+        }
+        assert!(!is_nuitka(b"MZ nothing of that kind"));
+    }
+
+    #[test]
+    fn damaged_nuitka_apps_never_crash() {
+        for good in [old_nuitka(true), new_nuitka()] {
+            for at in 0..good.len() {
+                let _ = open("garden.exe", &good[..at]);
+                let mut bad = good.clone();
+                bad[at] ^= 0xff;
+                let _ = open("garden.exe", &bad);
+            }
+        }
     }
 
     fn sample() -> Vec<u8> {

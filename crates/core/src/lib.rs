@@ -9,6 +9,8 @@ pub mod identify;
 pub mod installed;
 pub mod msi;
 mod nsis;
+mod packed;
+mod petite;
 pub mod project;
 pub mod report;
 mod resources;
@@ -21,8 +23,6 @@ pub mod study;
 mod tlsh;
 pub mod tools;
 pub mod unpack;
-mod packed;
-mod petite;
 pub mod upx;
 pub mod yara;
 
@@ -205,6 +205,14 @@ fn analyze(
     if opened.is_some() {
         identity.built_with = identify::built_with(inside, real.as_ref());
         identity.opened = packer.map(str::to_owned);
+    }
+    if identity.format.is_pe() && bundle::is_nuitka(data) {
+        identity.opened = Some("Nuitka".to_owned());
+    }
+    if let (None, Some(s), true) = (&opened, &structure, identity.format.is_pe()) {
+        let confused = identity.is_dotnet && identify::is_confused(data, s);
+        let name = identify::locked(s).or(confused.then_some("ConfuserEx"));
+        identity.locked = name.map(str::to_owned);
     }
     // Libraries squeezed into a .NET program are not hidden code.
     if identity.is_dotnet && bundle::costura(name, data).is_some_and(|b| b.holds_something()) {
