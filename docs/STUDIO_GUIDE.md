@@ -35,7 +35,7 @@ If an app isn't in that list, add its **folder**, not its shortcut. Many apps ar
 | Source code, yours or open source | The project's folder, its ZIP, or its GitHub link | Languages, licence, libraries, where it starts, what each main file does, web addresses, database tables and options |
 | Browser extension | Its folder, `.crx` or `.xpi` | Its name, permissions, code and features |
 | Android app | `.apk`, `.apks`, `.xapk` or `.aab` | Permissions, screens, services and libraries |
-| Setup file | `.exe` made with Inno Setup or NSIS, or `.msi` | The app inside. `.msi` and a few NSIS files need 7-Zip. For an `.msi`, files get the names and folders they have after the setup. For other setup files, install the app and add its folder |
+| Setup file | `.exe` made with Inno Setup or NSIS, a setup program with a ZIP archive inside, or `.msi` | The app inside. A folder that holds only a setup file works too. `.msi` and a few NSIS files need 7-Zip. For an `.msi`, files get the names and folders they have after the setup. For other setup files, install the app and add its folder |
 | Windows package | `.msix` or `.appx` | The app inside |
 | Linux app | `.deb`, `.rpm` or `.AppImage` | The app inside. The last two need 7-Zip |
 | Mac or iPhone app | `.dmg`, `.pkg` or `.ipa` | The app inside: its name, language, bundled libraries and features, with fewer details than for Windows. The first two need 7-Zip |
@@ -62,7 +62,7 @@ Ghidra, FLOSS, Kuna) and can take many minutes.
 | Tab | What it shows | How to use it |
 |---|---|---|
 | Overview | The score, the reason for every point, whether Windows accepts the signature, and the fingerprints | Read this first. A low score is not proof that a file is safe |
-| Made with | The compiler, packer or installer, and what the file says about itself | Look for "packed": it hides what a file does. Basira opens UPX, PyInstaller, Costura and .NET's one-file format by itself, others stay closed |
+| Made with | The compiler, packer or installer, and what the file says about itself | Look for "packed": it hides what a file does. Basira opens UPX, Petite, PyInstaller, Nuitka, Costura and .NET's one-file format by itself. Locks such as Themida and VMProtect open only while the program runs, and Basira never runs it, so it names the lock and shows what is outside it |
 | Structure | The parts of the program and the Windows functions it borrows | Open "Network" or "Other programs" to see what it could do |
 | Strings | Readable text inside the file | Choose "Links" or "Commands", or search |
 | Rules & capabilities | YARA matches and what capa recognised, grouped by ATT&CK | Look up a technique number such as T1012 on attack.mitre.org |

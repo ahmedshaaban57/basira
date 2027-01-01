@@ -52,6 +52,23 @@ In normal use Basira stops a tool after 2 minutes, unless the settings say other
 
 This is the memory that a program and its helpers had reserved together at the worst moment. Basira's first look uses more than `diec` or Python alone. A full scan needs the most, because the tools run side by side.
 
+## App Blueprints of whole apps
+
+Measured on 2027-01-01 with `basira blueprint --fast`: the version before the files of an app were checked side by side, and the one after. Each time is the second run, when Windows had already checked and loaded the files. The memory is the most that Basira used.
+
+| App | Before | Now | Memory now |
+|---|---|---|---|
+| QuickLook (folder) | 10.1 s | 7.4 s | 235 MB |
+| PDF Arranger (MSI) | 21.0 s | 14.0 s | 144 MB |
+| Android Studio (folder) | 31.2 s | 29.8 s | 684 MB |
+| Audacity (folder) | 2.5 s | 2.1 s | 187 MB |
+| KeePassXC (folder) | 1.6 s | 1.4 s | 187 MB |
+| mkcert (one file) | 0.3 s | 0.3 s | 95 MB |
+
+The very first look at an app takes longer, because Microsoft Defender reads every new file first: Audacity took 9.2 seconds then.
+
+Setup files wait mostly for Microsoft Defender, which reads each new file before anyone else may: 5.6 seconds for the 80 MB library in HandBrake, where unpacking it takes 2.
+
 ## Which Rust parts gave a real gain
 
 - **Hashes, structure, text and score:** a clear gain. They take well under a second for most files.

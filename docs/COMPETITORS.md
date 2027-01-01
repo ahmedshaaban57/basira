@@ -46,7 +46,7 @@
 | Show how much an AI has to read | Repomix | Yes, about how many tokens |
 | Messages for one step at a time | Reconstruct, Spec Kit, and Basira's own build test | Yes, `build-steps.md` and the Report tab |
 | Functions that a program borrows only when needed | pefile | Yes |
-| Open programs made smaller with UPX | Detect It Easy names them, UPX itself undoes them | Yes, by itself and without running them. On 43 of 48 Windows programs the result was the same as with UPX, one differed only in the text of a certificate, and UPX refused the other 4 |
+| Open programs made smaller with UPX (Basira also opens Petite) | Detect It Easy names them, UPX itself undoes them | Yes, by itself and without running them. On 43 of 48 Windows programs the result was the same as with UPX, one differed only in the text of a certificate, and UPX refused the other 4 |
 | Open Python and .NET apps that are packed into one file | Special tools for each kind, such as pyinstxtractor | Yes: PyInstaller, .NET's one-file format and Costura. It reads names and texts, not the logic |
 
 Left out: a view of machine code and a hex view (Ghidra and ImHex do that well), a web version (your files would leave your computer), and running programs in a closed box (Basira's promise is that it never runs anything).

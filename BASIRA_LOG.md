@@ -442,3 +442,37 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **Downloaded:** simplewall's setup file (1.2 MB), AutoHotkey (3 MB) and EverythingToolbar (19 MB), from GitHub, only read.
 
 **Tests:** 264 passed, 0 failed, 0 skipped (engine 188, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4). In the first run the Node part could not be built: Windows refused to rename a file at the end. Its 5 tests then ran with an old file, so that build and its tests were repeated. 18,009 damaged files, setup files among them: no crash.
+
+## Petite, Nuitka, packages in packages, and two fair tests (2027-01-01, night)
+
+**Asked for:** EverythingToolbar fully right, Petite and Themida opened, every request in the chat checked again, and the project finished, fast and documented by the morning.
+
+**Opened now, without running anything**
+- Petite (`petite.rs`): the 4 real files on this laptop open.
+- Nuitka's one file (`bundle.rs`), the old layout and the new one.
+- NSIS 2, setup programs that hold a ZIP archive, a folder with only a setup file in it, a package alone in another one, and the releases that Squirrel makes.
+
+**Stays closed:** Themida, VMProtect and ConfuserEx. The public tools that open them (Unlicense, Magicmida) run the program. Basira now names the lock in the report (`locked`), reads what is outside it and says what it can't see.
+
+**An app's own words, read in more places**
+- .NET: the texts of buttons and menus (`labels.rs`), and the description in a `.nuspec` file. Large XML lists that are only data are left out.
+- Lists of translations (`.mo`), and the help of Go programs.
+- Rust programs: their texts stand side by side without a mark. `slices.rs` finds where each one starts from the addresses in the code.
+- The app's own Python code is told from Python's, and an app made of many add-ons lists them.
+
+**Fair tests:** two sets of 20 apps, each chosen before the download. First set: 13 right, 5 half right, 2 wrong. Second set, with the version fixed after the first: 17 right, 2 half right, 1 wrong. After the fixes both come to 19 right and 1 half right, which is no longer a fair number. Table in `docs/RESULTS-2026-12-23.md`. As before, Claude decided which answers count as right. InputLeap has no normal Windows download, so its debug build was used.
+
+**Faster:** the files of an app are checked up to 12 at a time, with at most 96 MB of them in memory. NSIS parts are opened side by side, at most 16 together and 32 MB each. Times in `bench/BENCHMARKS.md`.
+
+**Downloaded, only read and never run:** first 20 apps 530 MB, second 20 apps 560 MB, Nuitka and its parts 10 MB, two Python packages 1.4 MB, the Rust package `ruzstd` (MIT) 0.1 MB, Dependency Walker 0.5 MB.
+
+**Mistakes in this round**
+- "All 264 tests passed" was reported before the Node part had been built again. It was corrected, and the 5 Node tests were repeated.
+- "Audacity from 8 to 2 seconds" was reported. The first run had waited for Defender and the second had not. Measured fairly, with both versions on files that Windows knew already, it is 2.5 to 2.1 seconds. Only QuickLook (10.1 to 7.4) and PDF Arranger (21 to 14) gained clearly.
+- The first full test run failed its warnings check because of one line in `slices.rs`. It was fixed and everything was run again.
+
+**Studio, the final build:** started with separate test data. A file was dropped in (the event was sent by a script), studied, and the local AI answered a question about it. Not tried with a real mouse: dragging and the Browse windows.
+
+**Tests:** 283 passed, 0 failed (engine 207, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4). One more needs real Petite programs and is only run by hand: the 4 files on this laptop open.
+
+**Damaged files:** 46,098 files changed at random in 8 minutes. No crash and no panic.
