@@ -505,3 +505,13 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **After the fixes** the same 20 give 19 right and 1 wrong (freac). That is not a fair score. czkawka is right, ContextMenuManager still half. Gitleaks, uv, Velociraptor and OSV-Scanner stayed right.
 
 **Tests:** 284 passed, 0 failed (engine 208, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4). One more needs real Petite programs and is only run by hand. Damaged files: 5 minutes, more than 15,000 files changed at random, no crash and no panic. `dist/basira.mcpb` was unpacked and started, and lists its 6 tools.
+
+## Every installed app in the list (2027-01-02)
+
+**Tried by Ahmed on the real laptop, all good:** a file dragged into Studio with the mouse, the add-on inside the Claude app (apps listed, 7-Zip scanned), and "Ask VirusTotal" with a real key (only the SHA-256 was sent).
+
+**Problem:** 7-Zip was missing from "Installed apps". Its setup doesn't tell Windows where the app is, and neither do those of Node.js, GitHub CLI, VirtualBox, Tailscale, Python and others.
+
+**Fixed:** when the folder is missing, Basira looks at where the uninstall program is, then for a folder of the same name in the usual places, then in what Windows Installer noted about each file. Setups that hold smaller setups work too. On this laptop the list grew from 103 to 132 apps, and none was lost.
+
+**Good to know:** the list now takes about 3 seconds instead of 1, because Windows Installer's notes are long. For the Windows SDK the folder is that of one of its tools. Parts that hold no program, such as fonts, stay out of the list.
