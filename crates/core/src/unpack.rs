@@ -6,7 +6,7 @@
 
 use crate::config::Config;
 use crate::folder;
-use crate::identify::CARRIED;
+use crate::identify::{CARRIED, CARRIED_MSI};
 use crate::report::{Format, Report};
 use crate::tools::{self, ToolReport};
 use std::fs::File;
@@ -44,6 +44,8 @@ enum Kind {
     Nsis,
     /// A setup program that only holds a ZIP archive.
     Carried,
+    /// A setup program that only starts an MSI package it holds.
+    CarriedMsi,
 }
 
 /// What a package with this start is called.
@@ -57,7 +59,7 @@ pub fn describe(name: &str, data: &[u8]) -> Option<&'static str> {
         Kind::Gzip if matches!(&*ending, "tgz" | "gz") => "Compressed archive (tar.gz)",
         Kind::Gzip => "Compressed file (gzip)",
         Kind::Ar => "Linux package (DEB)",
-        Kind::Inno | Kind::Nsis | Kind::Carried => return None,
+        Kind::Inno | Kind::Nsis | Kind::Carried | Kind::CarriedMsi => return None,
         Kind::Seven => match () {
             _ if data.starts_with(b"\xed\xab\xee\xdb") => "Linux package (RPM)",
             _ if is_app_image(data) => "Linux app (AppImage)",
@@ -124,6 +126,7 @@ fn setup_kind(path: &Path) -> Option<Kind> {
         "Inno Setup" => Some(Kind::Inno),
         "NSIS" => Some(Kind::Nsis),
         CARRIED => Some(Kind::Carried),
+        CARRIED_MSI => Some(Kind::CarriedMsi),
         _ => None,
     }
 }
@@ -143,7 +146,7 @@ fn is_package(report: &Report) -> bool {
         Format::Pe32 | Format::Pe32Plus => {
             matches!(
                 i.installer.as_deref(),
-                Some("NSIS" | "Inno Setup" | CARRIED)
+                Some("NSIS" | "Inno Setup" | CARRIED | CARRIED_MSI)
             )
         }
         _ => false,
@@ -161,6 +164,7 @@ pub fn open(report: &Report, path: &Path) -> (Option<Unpacked>, Vec<String>) {
     let kind = match edges(path).ok().and_then(|data| kind(&data)) {
         _ if is_inno => Kind::Inno,
         _ if report.identity.installer.as_deref() == Some(CARRIED) => Kind::Carried,
+        _ if report.identity.installer.as_deref() == Some(CARRIED_MSI) => Kind::CarriedMsi,
         _ if is_setup => Kind::Nsis,
         Some(kind) => kind,
         None => return (None, Vec::new()),
@@ -179,12 +183,13 @@ pub fn open(report: &Report, path: &Path) -> (Option<Unpacked>, Vec<String>) {
     let stem = report.file.name.split('.').next().unwrap_or_default();
     let target = keep.path().join(safe(stem).unwrap_or_else(|| "app".into()));
     let done = match report.identity.format {
-        Format::Msi => job.msi(path, keep.path(), &target),
+        Format::Msi => job.msi(path, keep.path(), &target, &[]),
         _ => job.unpack(path, &report.file.name, kind, &target, 0),
     };
     // Without other tools, such a setup file is studied as the program it is.
     let may_ask = report.tools.iter().any(|t: &ToolReport| t.tool == "7zip");
     let done = match done {
+        Err(_) if kind == Kind::CarriedMsi => return (None, Vec::new()),
         Err(_) if kind == Kind::Nsis && !may_ask => return (None, Vec::new()),
         Err(_) if kind == Kind::Nsis => job.seven(path, &target).map(|()| job.inner(&target, 0)),
         done => done,
@@ -289,7 +294,9 @@ impl Job {
                 let appended = end.and_then(|at| data.get(at as usize..));
                 let zip = crate::identify::carried_zip(&data, appended.unwrap_or_default());
                 self.zip(io::Cursor::new(zip.ok_or("the archive is damaged")?), into)?;
+                self.pro_setup(into);
             }
+            Kind::CarriedMsi => self.carried_msi(path, into)?,
         }
         let mut start = Vec::new();
         file()?.take(4).read_to_end(&mut start).map_err(text)?;
@@ -358,7 +365,7 @@ impl Job {
                 return;
             }
         };
-        let room = MAX_BYTES - self.bytes;
+        let room = MAX_BYTES.saturating_sub(self.bytes);
         let mut write = || -> io::Result<u64> {
             if let Some(folder) = path.parent() {
                 std::fs::create_dir_all(folder)?;
@@ -473,7 +480,13 @@ impl Job {
 
     fn seven(&mut self, path: &Path, into: &Path) -> Result<(), String> {
         let config = Config::load().unwrap_or_default();
-        tools::unpack(path, into, MAX_BYTES - self.bytes, false, &config)?;
+        tools::unpack(
+            path,
+            into,
+            MAX_BYTES.saturating_sub(self.bytes),
+            false,
+            &config,
+        )?;
         // 7-Zip can make links, and nothing here may point elsewhere.
         for entry in walkdir::WalkDir::new(into).into_iter().flatten() {
             if entry.file_type().is_symlink() {
@@ -556,6 +569,69 @@ impl Job {
             self.save(data, &name, into);
         }
         Ok(())
+    }
+}
+
+/// What stands between two marks of a small XML file.
+fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    let rest = &text[text.find(start)? + start.len()..];
+    Some(rest[..rest.find(end)?].trim())
+}
+
+impl Job {
+    /// Setups made with proSetup keep the app in packages of their own, next to
+    /// a text that says what it is. Only the app's files stay.
+    fn pro_setup(&mut self, into: &Path) {
+        let Ok(about) = std::fs::read_to_string(into.join("setup.xml")) else {
+            return;
+        };
+        let Some(app) = between(&about, "<application>", "</application>") else {
+            return;
+        };
+        let mut packages: Vec<PathBuf> = walkdir::WalkDir::new(into)
+            .into_iter()
+            .flatten()
+            .map(walkdir::DirEntry::into_path)
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("psa")))
+            .collect();
+        // The first of two files with the same name stays.
+        packages.sort_by_key(|p| (p.file_stem().is_none_or(|s| s != "main"), p.clone()));
+        let before = self.files;
+        for package in &packages {
+            let data = std::fs::read(package).unwrap_or_default();
+            let opened = crate::psa::open(&data, |name, content| self.save(content, name, into));
+            match opened {
+                Some(()) => _ = std::fs::remove_file(package),
+                None => self.left_out += 1,
+            }
+        }
+        if self.files == before {
+            return;
+        }
+        let field = |name: &str| {
+            let text = between(app, &format!("<{name}>"), &format!("</{name}>"));
+            text.unwrap_or_default().to_owned()
+        };
+        self.card = Some(folder::Card {
+            name: field("name"),
+            about: field("longname"),
+            place: "the setup file's own description".into(),
+        });
+        // The setup program's own parts.
+        for name in ["setup.exe", "setup.pci", "setup.xml"] {
+            let _ = std::fs::remove_file(into.join(name));
+        }
+        let texts = std::fs::read_dir(into.join("lang")).into_iter().flatten();
+        for file in texts.flatten() {
+            let name = file.file_name().to_string_lossy().into_owned();
+            if name.starts_with("setup_") && name.ends_with(".xml") {
+                let _ = std::fs::remove_file(file.path());
+            }
+        }
+        // Folders that are empty now.
+        for name in ["lang", "data"] {
+            let _ = std::fs::remove_dir(into.join(name));
+        }
     }
 }
 
@@ -712,11 +788,21 @@ impl Job {
 impl Job {
     /// An MSI package holds tables and archives. The files in the archives get
     /// the names and folders that the tables give them.
-    fn msi(&mut self, path: &Path, room: &Path, target: &Path) -> Result<(), String> {
+    /// `more` are archives from outside the package.
+    fn msi(
+        &mut self,
+        path: &Path,
+        room: &Path,
+        target: &Path,
+        more: &[&[u8]],
+    ) -> Result<(), String> {
         let (raw, packed) = (room.join("raw"), room.join("packed"));
         std::fs::create_dir_all(&packed).map_err(text)?;
         let config = Config::load().unwrap_or_default();
         tools::unpack(path, &raw, MAX_BYTES, true, &config)?;
+        for (number, archive) in more.iter().enumerate() {
+            std::fs::write(raw.join(format!("more-{number}.cab")), archive).map_err(text)?;
+        }
         let contents = crate::msi::read(&raw).unwrap_or_default();
         let mut found = std::collections::HashMap::new();
         let archives = std::fs::read_dir(&raw).map_err(text)?.flatten();
@@ -763,6 +849,51 @@ impl Job {
         });
         let _ = std::fs::remove_dir_all(raw);
         let _ = std::fs::remove_dir_all(packed);
+        Ok(())
+    }
+}
+
+impl Job {
+    /// Setup programs often hold one MSI package for each kind of processor.
+    /// The app is the one that gives the most files.
+    fn carried_msi(&mut self, path: &Path, into: &Path) -> Result<(), String> {
+        let data = std::fs::read(path).map_err(text)?;
+        let end = crate::structure::parse(&data).and_then(|s| Some(s.overlay?.offset));
+        let appended = end.and_then(|at| data.get(at as usize..));
+        let appended = appended.unwrap_or_default();
+        let archives = crate::identify::carried_cabinets(&data, appended);
+        let room = tempfile::Builder::new().prefix("basira-").tempdir();
+        let room = room.map_err(text)?;
+        let mut best: Option<(Job, PathBuf)> = None;
+        let packages = crate::identify::carried_msi(&data, appended);
+        for (number, package) in packages.iter().take(8).enumerate() {
+            let own = room.path().join(number.to_string());
+            std::fs::create_dir_all(&own).map_err(text)?;
+            let (file, files) = (own.join("setup.msi"), own.join("files"));
+            std::fs::write(&file, package).map_err(text)?;
+            let mut job = Job {
+                files: 0,
+                bytes: self.bytes,
+                left_out: 0,
+                card: None,
+                notes: Vec::new(),
+            };
+            // One that can't be opened says nothing about the others.
+            let done = job.msi(&file, &own, &files, &archives).is_ok();
+            // All of them together may not fill the disk.
+            self.bytes = job.bytes;
+            if done && job.files > best.as_ref().map_or(0, |b| b.0.files) {
+                best = Some((job, files));
+            }
+        }
+        let (mut job, files) = best.ok_or("the package holds no files")?;
+        for file in folder::walk(&files, &folder::Limits::default(), &mut Vec::new()) {
+            if let Some(name) = safe(&file.relative) {
+                place(&file.path, &into.join(name));
+            }
+        }
+        job.bytes = self.bytes;
+        *self = job;
         Ok(())
     }
 }
@@ -910,6 +1041,37 @@ pub mod tests {
         // Pictures in a program are not an app.
         assert!(open_bytes("setup.exe", &setup("garden/rose.png")).is_none());
         assert!(open_bytes("where.exe", &program).is_none());
+    }
+
+    #[test]
+    fn packages_of_prosetup_are_opened() {
+        let Some(windows) = std::env::var_os("SystemRoot") else {
+            return;
+        };
+        let program = std::fs::read(Path::new(&windows).join("System32/where.exe")).unwrap();
+        let about = "<proSetupConfig><application><name>Garden</name>\n\
+            <longname>Garden - a planner for plants</longname></application>";
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let plain = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let files: [(&str, &[u8]); 5] = [
+            ("setup.exe", &[7; 200_000]),
+            ("setup.xml", about.as_bytes()),
+            ("garden.dll", b"shared"),
+            ("lang/setup_de.xml", b"<x/>"),
+            ("data/main.psa", &crate::psa::tests::package()),
+        ];
+        for (name, data) in files {
+            zip.start_file(name, plain).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        let setup = [program, zip.finish().unwrap().into_inner()].concat();
+        let found = open_bytes("setup.exe", &setup).unwrap();
+        assert_eq!(found.card.unwrap().about, "Garden - a planner for plants");
+        let list = std::fs::read_dir(&found.folder).unwrap().flatten();
+        let mut names: Vec<_> = list.map(|e| e.file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["garden.dll", "more", "readme.txt"]);
     }
 
     #[test]

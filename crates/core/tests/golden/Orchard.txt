@@ -57,6 +57,7 @@
         "level": "medium",
         "reason": "Its code section \"UPX1\" looks compressed or encrypted, which hides what the program does until it runs.",
         "packed": true,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -77,6 +78,7 @@
         "level": "low",
         "reason": "It has no digital signature, so the file doesn't prove who made it.",
         "packed": false,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -97,6 +99,7 @@
         "level": "low",
         "reason": "It has no digital signature, so the file doesn't prove who made it.",
         "packed": false,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -117,6 +120,7 @@
         "level": "low",
         "reason": "It has no digital signature, so the file doesn't prove who made it.",
         "packed": false,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -137,6 +141,7 @@
         "level": "low",
         "reason": "It has no digital signature, so the file doesn't prove who made it.",
         "packed": false,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -157,6 +162,7 @@
         "level": "low",
         "reason": "It has no digital signature, so the file doesn't prove who made it.",
         "packed": false,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -177,6 +183,7 @@
         "level": "low",
         "reason": "It has no digital signature, so the file doesn't prove who made it.",
         "packed": false,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -197,6 +204,7 @@
         "level": "low",
         "reason": "It has no digital signature, so the file doesn't prove who made it.",
         "packed": false,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -217,6 +225,7 @@
         "level": "low",
         "reason": "It has no digital signature, so the file doesn't prove who made it.",
         "packed": false,
+        "locked": null,
         "signed": false,
         "company": null,
         "product": null,
@@ -606,7 +615,7 @@
     "topics": [
       {
         "word": "orchard",
-        "count": 7
+        "count": 9
       },
       {
         "word": "fruit",
@@ -614,7 +623,7 @@
       },
       {
         "word": "tree",
-        "count": 7
+        "count": 9
       },
       {
         "word": "help",

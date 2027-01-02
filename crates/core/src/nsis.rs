@@ -178,6 +178,21 @@ fn text(texts: &Texts, index: usize) -> Option<String> {
     Some(String::from_utf16_lossy(&out).replace('\\', "/"))
 }
 
+/// Where the steps, the texts and what follows them are, and the size of a step.
+fn places(
+    header: &[u8],
+    place: fn(&[u8], usize) -> Option<usize>,
+    size: usize,
+) -> Option<(usize, usize, usize, usize)> {
+    // Flags, then the place and the number of: pages, sections, steps, texts.
+    let at = |index: usize| 4 + index * (size + 4);
+    let (steps, count) = (place(header, at(2))?, number(header, at(2) + size)?);
+    let (texts, after) = (place(header, at(3))?, place(header, at(4))?);
+    let room = texts.checked_sub(steps)?;
+    let width = room.checked_div(count)?;
+    (matches!(width, 28 | 36) && width * count == room).then_some((steps, texts, after, width))
+}
+
 /// Gives every file of the setup to `each`, with its place in the app's folder.
 /// `None` means that this kind of setup file isn't known here.
 pub fn open(data: &[u8], mut each: impl FnMut(&str, &[u8])) -> Option<()> {
@@ -186,14 +201,9 @@ pub fn open(data: &[u8], mut each: impl FnMut(&str, &[u8])) -> Option<()> {
         .filter_map(|at| at.checked_sub(4))
         .find_map(|start| open_at(data, start))?;
     let header = &opened.header;
-    // Flags, then the place and the number of: pages, sections, steps, texts.
-    let (steps, count) = (number(header, 20)?, number(header, 24)?);
-    let (texts, after) = (number(header, 28)?, number(header, 36)?);
-    let room = texts.checked_sub(steps)?;
-    let width = room.checked_div(count)?;
-    if !matches!(width, 28 | 36) || width * count != room {
-        return None;
-    }
+    let (steps, texts, after, width) = places(header, number, 4)
+        // Setup programs for 64 bits have larger places.
+        .or_else(|| places(header, long, 8))?;
     let table = header.get(texts..after).or(header.get(texts..))?;
     let wide = table.starts_with(&[0, 0]);
     let count = |byte: u8| memchr::memchr_iter(byte, table).count();
@@ -286,12 +296,13 @@ mod tests {
     }
 
     /// The same small setup in every layout. `tests/nsis/make.py` made them.
-    const ALL: [(&str, &[u8]); 5] = [
+    const ALL: [(&str, &[u8]); 6] = [
         ("version 2", include_bytes!("../tests/nsis/old.bin")),
         ("pieces", include_bytes!("../tests/nsis/pieces.bin")),
         ("one stream", include_bytes!("../tests/nsis/stream.bin")),
         ("deflate", include_bytes!("../tests/nsis/deflate.bin")),
         ("each part", include_bytes!("../tests/nsis/parts.bin")),
+        ("64 bits", include_bytes!("../tests/nsis/wide.bin")),
     ];
 
     #[test]

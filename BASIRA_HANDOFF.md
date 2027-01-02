@@ -1,6 +1,6 @@
 # Basira handoff
 
-**State:** finished (2027-01-01). The work is on `main` in the public repository `ahmedshaaban57/basira`. Merging, publishing on npm or PyPI, and installing need Ahmed's yes.
+**State:** finished (2027-01-02). The work is on `main` in the public repository `ahmedshaaban57/basira`. Merging, publishing on npm or PyPI, and installing need Ahmed's yes.
 
 **Where to look:** `BASIRA_LOG.md` (last chapter: what was done, found and tested), `docs/COMPETITORS.md`, `docs/BUILD-TEST-2026-12-28.md`, the guides in `how-to-use`, the two books in `how-we-make`. `build-from-zero-ar.md` says what every code file does.
 
@@ -20,9 +20,9 @@
 
 **Open problems**
 - Packed programs: UPX, Petite, PyInstaller, Nuitka, .NET's one-file format and Costura are opened. Themida, VMProtect, ConfuserEx and the like stay closed: every public tool that opens them runs the program. Basira names the lock. Of Python apps, Basira reads names and texts, not the logic.
-- With hidden names, Autoruns and Visual Studio Installer are described wrongly. ContextMenuManager comes out half right, freac wrong (its setup file has a format of its own). The last fair test: 14 of 20, or 15 with the right features list (2027-01-01, afternoon); the one before, with other apps, 17. After the fixes the same 20 give 19. The next fair one needs apps Basira has never seen, so a download. Keep no `features.toml` beside the test settings file: it replaces the built-in list.
+- With hidden names, Autoruns and Visual Studio Installer are described wrongly. ContextMenuManager comes out half right. The last two fair tests, both on 2027-01-02 with 20 unseen apps each: 14 right, 3 half, 3 wrong; then, after the fixes, 15 right, 4 half, 1 wrong. Of these, frp and tealdeer are still half right, PicView and eza only just right. For the next fair test, choose apps that are in none of `local-tools/ai-tests/set*.txt` (not in git). Keep no `features.toml` beside the test settings file: it replaces the built-in list.
 - capa-x needs minutes and several GB of memory on very large programs. A normal scan skips it above 10 MB, a deep scan above 25 MB.
-- Never tried with the real thing: capa-rs (capa-x does its job), and VirusTotal with a real key. `dist/basira.mcpb` was started the way the Claude app does it and all 6 tools answered, but it was not installed there. Dragging a file into Studio with a real mouse was not tried either.
+- Never tried with the real thing: capa-rs (capa-x does its job), and a program that Themida really locked. Ahmed tried the rest on 2027-01-01: dragging a file in with the mouse, the add-on in the Claude app, and VirusTotal with a real key.
 - The setup file has no digital signature (costs money).
 - Opening a big setup file waits for Defender, which checks every new file: 5.6 s for one 80 MB library.
 - Saving compiled YARA rules is off, because Defender quarantined them.

@@ -30,7 +30,7 @@ def old(text):
     return codes.get(text[:2], text[:2]) + text[2:]
 
 
-def header(offsets, width, is_old=False):
+def header(offsets, width, is_old=False, place="I"):
     texts, places = [""], {"": 0}
     for text in ["\x03\u8095", "\x03\u8095\\help", *(n for n, _ in FILES)]:
         places[text] = sum(len(t) + 1 for t in texts)
@@ -49,11 +49,11 @@ def header(offsets, width, is_old=False):
     ]
     table = "".join(t + "\0" for t in texts)
     table = table.encode("latin-1" if is_old else "utf-16le")
-    start = 4 + 8 * 8
+    start = 4 + 8 * struct.calcsize(f"<{place}I")
     body = b"".join(steps)
     end = start + len(body) + len(table)
     at = [(start, 0), (start, 0), (start, len(steps)), (start + len(body), 0)] + [(end, 0)] * 4
-    return struct.pack("<I", 0) + b"".join(struct.pack("<2I", *a) for a in at) + body + table
+    return struct.pack("<I", 0) + b"".join(struct.pack(f"<{place}I", *a) for a in at) + body + table
 
 
 def blocks(pack, size):
@@ -93,6 +93,9 @@ save("deflate", head, deflate(stream))
 body, offsets = blocks(part, 0)
 head = header(offsets, 7)
 save("parts", head, part(head) + body)
+
+head = header(offsets, 7, place="Q")
+save("wide", head, part(head) + body)
 
 head = header(offsets, 7, is_old=True)
 save("old", head, part(head) + body)

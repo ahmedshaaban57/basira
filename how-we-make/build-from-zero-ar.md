@@ -346,6 +346,7 @@ npm.cmd run tauri -w app -- dev
 | `packed.rs` | بيجرب كل أنواع الضغط اللي بصيرة بتفكها |
 | `bundle.rs` | فتح برامج بايثون (PyInstaller و Nuitka) و .NET المتعبية في ملف واحد |
 | `nsis.rs` | فتح ملفات التنصيب المعمولة بـ NSIS |
+| `psa.rs` | بيفتح ملفات تسطيب proSetup زي بتاع fre:ac |
 | `yara.rs` | قواعد YARA |
 | `apk.rs` | برامج أندرويد |
 | `msi.rs` | جداول ملفات MSI |

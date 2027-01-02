@@ -424,7 +424,7 @@ impl<'a> Finder<'a> {
             }),
             Box::new(|found| {
                 found.code = own_code(data);
-                if let Some(text) = said_in_help(data) {
+                if let Some(text) = said_in_help(name, data) {
                     add(&mut found.about, Part::seen(&text, name));
                 }
             }),
@@ -1049,23 +1049,84 @@ fn completion(source: &Source, parts: &mut Parts) {
 
 /// What a Rust program says about itself in its help. The compiler puts that
 /// sentence between the maker's address and the version, with nothing between.
-fn said_in_help(data: &[u8]) -> Option<String> {
+fn said_in_help(name: &str, data: &[u8]) -> Option<String> {
     static ABOUT: LazyLock<Bytes> = LazyLock::new(|| {
         pattern(
             r"(?-u)[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]+>([A-Z][ -;=?-~]{14,200}?)\d+\.\d+\.\d+",
         )
     });
-    let text = lossy(&ABOUT.captures(data)?[1]);
+    let Some(hit) = ABOUT.captures(data) else {
+        return said_after_its_name(name, data)
+            .or_else(|| said_twice(data))
+            .or_else(|| said_before_version(data));
+    };
+    let text = lossy(&hit[1]);
     let text = text.trim();
     // Another maker's name can follow the first one.
     (text.contains(' ') && !text.contains('@')).then(|| text.to_owned())
 }
 
+/// Help often starts with the program's name: `tool - A faster way to dig`.
+fn said_after_its_name(name: &str, data: &[u8]) -> Option<String> {
+    let file = name.rsplit('/').next().unwrap_or(name);
+    let stem = file.rsplit_once('.').map_or(file, |f| f.0).to_lowercase();
+    if stem.len() < 2 {
+        return None;
+    }
+    let start = format!("{stem} - ");
+    memchr::memmem::find_iter(data, start.as_bytes()).find_map(|at| {
+        let rest = &data[at + start.len()..];
+        let size = rest
+            .iter()
+            .take(200)
+            .position(|b| !(b' '..=b'~').contains(b))?;
+        let text = lossy(&rest[..size]);
+        let words = text.split(' ').count();
+        let is_sentence = text.starts_with(|c: char| c.is_ascii_uppercase())
+            && (4..30).contains(&words)
+            && !text.contains(['%', '{', '=']);
+        is_sentence.then(|| text.trim().to_owned())
+    })
+}
+
+/// A Rust program has a short and a long text about itself. The long one often
+/// starts with the short one, and the compiler puts both side by side.
+fn said_twice(data: &[u8]) -> Option<String> {
+    static START: LazyLock<Bytes> = LazyLock::new(|| pattern(r"(?-u)An? [a-z][ -~]{13}"));
+    let mut from = 0;
+    while let Some(hit) = START.find_at(data, from) {
+        from = hit.start() + 1;
+        let rest = &data[hit.start()..];
+        let near = &rest[1..rest.len().min(200)];
+        let Some(size) = memchr::memmem::find(near, hit.as_bytes()).map(|s| s + 1) else {
+            continue;
+        };
+        let text = &rest[..size];
+        let is_sentence = text.iter().all(|b| (b' '..=b'~').contains(b))
+            && text.iter().filter(|b| **b == b' ').count() >= 3;
+        if is_sentence && rest[size..].starts_with(text) {
+            return Some(lossy(text).trim().to_owned());
+        }
+    }
+    None
+}
+
+/// Without a maker's address, the version comes right after the sentence:
+/// `Dig and water small gardens1.2.3`.
+fn said_before_version(data: &[u8]) -> Option<String> {
+    static ABOUT: LazyLock<Bytes> = LazyLock::new(|| {
+        pattern(
+            r"(?-u)[a-z\x00]([A-Z][a-z]*(?:,? (?:[a-z]+|[A-Z]+[a-z]*)(?:[-/'][a-z]+)*){3,20})\.?\d{1,3}\.\d{1,3}\.\d{1,3}[^\d./-]",
+        )
+    });
+    Some(lossy(&ABOUT.captures(data)?[1]))
+}
+
 /// The app's own words from its list of translations.
 fn labels(source: &Source, found: &mut Found) {
-    let Some(texts) = super::labels::originals(source.data) else {
-        return;
-    };
+    let json = super::labels::from_json(source.data).unwrap_or_default();
+    let texts = super::labels::originals(source.data)
+        .unwrap_or_else(|| json.iter().map(String::as_str).collect());
     let labels = super::labels::from_originals(&texts);
     let long = |text: &String| Part {
         name: text.chars().take(700).collect(),
@@ -1558,13 +1619,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn help_says_what_a_program_is() {
+        let says = |data: &[u8]| said_in_help("bin/Digger.exe", data);
+        let named = b"\0other - A thing for other people\0digger - A faster way to dig gardens\nv1";
+        assert_eq!(says(named).unwrap(), "A faster way to dig gardens");
+        assert_eq!(says(b"\0digger - %s is not {} there\0"), None);
+        let twice = b"\x01FLAGA tool to dig small gardensA tool to dig small gardens with care";
+        assert_eq!(says(twice).unwrap(), "A tool to dig small gardens");
+        let before = b"Print the versionA fast garden digger1.9.1Ann <ann@example.com>";
+        assert_eq!(says(before).unwrap(), "A fast garden digger");
+        assert_eq!(says(b"\0This needs version 1.9.1 or later\0"), None);
+        // Once alone it can be any sentence, and cut off it is no problem.
+        assert_eq!(says(b"\0A tool to dig small gardens\0"), None);
+        (0..twice.len()).for_each(|end| drop(says(&twice[..end])));
+    }
+
+    #[test]
     fn a_rust_program_says_what_it_is() {
         let text = b"tool executableAnn B <ann@example.com>, Joe <joe@example.org>A fast, small terminal clock0.17.0 (94e7c88)";
         assert_eq!(
-            said_in_help(text).as_deref(),
+            said_in_help("tool.exe", text).as_deref(),
             Some("A fast, small terminal clock")
         );
-        assert_eq!(said_in_help(b"<ann@example.com>, Joe 1.2.3"), None);
+        assert_eq!(
+            said_in_help("tool.exe", b"<ann@example.com>, Joe 1.2.3"),
+            None
+        );
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 use crate::report::{Format, Identity, Structure};
 use memchr::memmem;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 const SCRIPT_EXTENSIONS: &[(&str, &str)] = &[
@@ -199,7 +200,57 @@ fn installer(data: &[u8], appended: &[u8]) -> Option<String> {
     if !appended.is_empty() && memmem::find(data, b"Inno Setup").is_some() {
         return Some("Inno Setup".to_owned());
     }
+    if !carried_msi(data, appended).is_empty() {
+        return Some(CARRIED_MSI.to_owned());
+    }
     carried_zip(data, appended).map(|_| CARRIED.to_owned())
+}
+
+/// What a setup program is called that only starts an MSI package it holds.
+pub const CARRIED_MSI: &str = "MSI package inside";
+
+/// What a program holds as whole files: at its end, and among its resources.
+fn carried<'a>(data: &'a [u8], appended: &'a [u8]) -> Vec<&'a [u8]> {
+    let mut found = vec![appended];
+    if let Some(program) = crate::resources::Program::new(data) {
+        let kinds = program.root().map(|root| program.entries(root));
+        let items = kinds.into_iter().flatten();
+        let items = items.flat_map(|kind| program.entries(kind.1));
+        found.extend(items.filter_map(|item| program.in_english(item.1)));
+    }
+    found
+}
+
+/// The MSI packages in a setup program. Some hide them from simple scanners by
+/// changing each byte in the same way, which the known start gives away.
+pub fn carried_msi<'a>(data: &'a [u8], appended: &'a [u8]) -> Vec<Cow<'a, [u8]>> {
+    let open = |file: &'a [u8]| {
+        let key = file.first()? ^ OLE[0];
+        let start = file.get(..OLE.len())?;
+        if !start
+            .iter()
+            .zip(OLE)
+            .all(|(byte, real)| byte ^ key == *real)
+        {
+            return None;
+        }
+        let file: Cow<[u8]> = match key {
+            0 => file.into(),
+            _ => file.iter().map(|b| b ^ key).collect::<Vec<u8>>().into(),
+        };
+        is_msi(&file).then_some(file)
+    };
+    carried(data, appended)
+        .into_iter()
+        .filter_map(open)
+        .collect()
+}
+
+/// Archives for those packages, when they don't hold their files themselves.
+pub fn carried_cabinets<'a>(data: &'a [u8], appended: &'a [u8]) -> Vec<&'a [u8]> {
+    let mut all = carried(data, appended);
+    all.retain(|file| file.starts_with(b"MSCF\0\0\0\0"));
+    all
 }
 
 /// What a setup program is called that only holds a ZIP archive.
@@ -341,9 +392,11 @@ fn detect_zip(name: &str, data: &[u8]) -> (Format, String) {
     (Format::Zip, "ZIP archive".into())
 }
 
+/// The start of an OLE container.
+const OLE: &[u8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
+
 /// MSI files are OLE containers whose root entry carries the Windows Installer id.
 fn is_msi(data: &[u8]) -> bool {
-    const OLE: &[u8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
     const MSI_CLSID: &[u8] = b"\x84\x10\x0c\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46";
     if !data.starts_with(OLE) || data.len() < 512 {
         return false;
@@ -420,6 +473,27 @@ mod tests {
         assert_eq!(format_of("a.bin", b"\x00\x01\x02\x03"), Format::Other);
         assert_eq!(format_of("a.png", b"\x89PNG\r\n\x1a\n\0\0"), Format::Other);
         assert_eq!(identify("a", b"\x01\xab", None).magic, "01ab");
+    }
+
+    #[test]
+    fn msi_packages_in_setup_programs_are_found() {
+        let mut msi = vec![1u8; 2048];
+        msi[..8].copy_from_slice(OLE);
+        (msi[30], msi[31]) = (9, 0);
+        msi[48..52].copy_from_slice(&[1, 0, 0, 0]);
+        msi[1024 + 80..1024 + 96]
+            .copy_from_slice(b"\x84\x10\x0c\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46");
+        let hidden: Vec<u8> = msi.iter().map(|b| b ^ 0xff).collect();
+        for file in [&msi, &hidden] {
+            let found = carried_msi(b"", file);
+            assert!(found.len() == 1 && *found[0] == *msi);
+            (0..file.len()).for_each(|end| drop(carried_msi(b"", &file[..end])));
+        }
+        // A document is no setup, however it is hidden.
+        msi[1024 + 80] = 0;
+        assert!(carried_msi(b"", &msi).is_empty());
+        assert!(carried_msi(b"", b"").is_empty());
+        assert_eq!(carried_cabinets(b"", b"MSCF\0\0\0\0 and more").len(), 1);
     }
 
     #[test]

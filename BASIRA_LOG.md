@@ -515,3 +515,45 @@ Ahmed said yes to this. Nothing was downloaded. 28 apps on the laptop were in no
 **Fixed:** when the folder is missing, Basira looks at where the uninstall program is, then for a folder of the same name in the usual places, then in what Windows Installer noted about each file. Setups that hold smaller setups work too. On this laptop the list grew from 103 to 132 apps, and none was lost.
 
 **Good to know:** the list now takes about 3 seconds instead of 1, because Windows Installer's notes are long. For the Windows SDK the folder is that of one of its tools. Parts that hold no program, such as fonts, stay out of the list.
+
+## fre:ac opened, and more from locked programs (2027-01-02)
+
+**fre:ac:** its setup file is a ZIP with packages of the setup kit proSetup inside. `psa.rs` reads them: a list of names and sizes, then one bzip2 stream. All 524 files of the main package came out with the listed sizes. The bzip2 reader is our own, so nothing was downloaded. The setup's own line about the app is used too. fre:ac is now described as "a free and open source audio converter".
+
+**Programs locked with Themida and its like:** the code stays closed, because opening it means running the program. What changed:
+- The scrambled parts are left empty before the study. Before, random bytes gave file types such as `.8e` and `.q`.
+- In a folder, Basira names each locked program and its lock, and studies the other files as usual.
+- For a single file, the page advises to study the whole folder.
+
+Tried on a harmless copy of 7-Zip with its code replaced by random bytes and its parts named as Themida does. The name, buttons, menus and 20 windows were still read. There was no real Themida program to try.
+
+**The last 20 test apps again:** all right, procs only just. Not a fair score, because Basira knows them.
+
+**A new fair score (2027-01-02):** 20 apps Basira had never seen (236.6 MB, chosen before the download), version frozen before the download, first try: **14 right, 3 half right, 3 wrong**.
+- Half: eza (called a Git tool that replaces `ls`), Git Extensions (the terminal it carries was mixed in), PicView (archives and media next to pictures).
+- Wrong: Open-Shell, ConEmu (only the installer was described), Syncplay (only its Python libraries were described).
+
+**A second fair score the same night:** after the fixes above, 20 other unseen apps (273.5 MB, chosen before the download), version frozen, first try: **15 right, 4 half right, 1 wrong**.
+- Half: tealdeer (a viewer for documentation), bandwhich (watches DNS instead of all network use), frp (called a VPN), Ludusavi (manages games instead of backing up saves).
+- Wrong: AntiMicroX (its NSIS setup file could not be opened).
+
+**Fixed after the first of the two, for every app**
+- Setup programs that carry MSI packages, as they are or with every byte turned around, are opened. The package with the most files is the app.
+- The Python code of apps made with py2exe or cx_Freeze is read from its ZIP file, and compiled parts of Python packages no longer speak for the app.
+- A whole program by another maker, in a folder of its own, no longer speaks for the app.
+- Button texts in files such as `languages/en.json` are read.
+- What a setup program says about the app goes on the page. What a Rust program says about itself is found in two more places.
+
+**Fixed after the second**
+- NSIS setup files for 64 bits keep larger places in their header. They are opened now.
+- A Rust program's own sentence is found right before its version too ("Back up and restore PC game saves").
+- `common.bin` learnt the texts that at least two of the 60 test apps share.
+
+**After all fixes, no fair score:** the first 20 come out right, PicView and eza only just. Of the second 20, 18 are right and 2 half: tealdeer (its sentence says "TLDR client", which the test hides) and frp (still a VPN). The 20 apps of the test before stayed right.
+
+**Audit of this round**
+- Found by reading the code again: a setup file with several packages could write up to 3 GB for each of them. Now that is the limit for all together.
+- New tests for all new readers, each also with cut off or changed data.
+- Speed and memory against the version before the fixes, 8 apps: no slower (VS Code 31 s before, 24 s now; Git 10.8 and 10.3 s), memory within 23 MB. ConEmu's setup file takes 7 s, and took 32 s once while the laptop was busy with other work.
+
+**Tests:** 297 passed, 0 failed (engine 221, command and MCP 9, Studio 32, screens 20, Node 5, Python 6, small Basira 4). One more needs real Petite programs and is only run by hand. Damaged files: 5 minutes with ordinary files and 4 minutes with setup files and a locked program, more than 35,000 in all, no crash and no panic. The slowest took 10 seconds.

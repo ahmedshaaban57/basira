@@ -74,6 +74,11 @@ impl<'a> Program<'a> {
         })
     }
 
+    /// The address of the resources, 0 when there are none.
+    pub fn place(&self) -> u32 {
+        self.resources
+    }
+
     /// Everything in the file from this address on, to the end of its section.
     fn at(&self, address: u32) -> Option<&'a [u8]> {
         self.sections.iter().find_map(|(start, size, place)| {

@@ -129,7 +129,7 @@ pub fn visit_file(
             return Ok((Vec::new(), vec![note.into()]));
         }
     }
-    let data = crate::packed::unpack(&data).map_or(data, |opened| opened.1);
+    let data = crate::packed::readable(data);
     if report.identity.format == Format::Apk {
         visit_apk(&data, visit);
         return Ok(Default::default());
@@ -174,7 +174,8 @@ fn visit_bundle(
     for (title, content) in bundle.files {
         let place = format!("{name}/{title}");
         let lower = title.to_ascii_lowercase();
-        if matches!(how, How::PyInstaller | How::Nuitka) && lower.ends_with(".py") {
+        if matches!(how, How::PyInstaller | How::Nuitka | How::PythonZip) && lower.ends_with(".py")
+        {
             let start = all.len();
             all.extend(content);
             inner.push((title, start, all.len()));
@@ -204,7 +205,7 @@ fn visit_bundle(
     let others = bundle.packages.len();
     if others > 0 {
         let kind = match how {
-            How::PyInstaller | How::Nuitka => "Python package",
+            How::PyInstaller | How::Nuitka | How::PythonZip => "Python package",
             _ => "Program library",
         };
         let place = format!("{name} (packed inside)");
@@ -276,7 +277,7 @@ pub fn visit_folder(
             Some(Kind::Text)
         } else if own_texts == Some(&file.relative) {
             Some(Kind::Labels)
-        } else if guests.is_own_python(&file.relative) {
+        } else if guests.is_own_python(&file.relative) || is_python_zip(file) {
             Some(Kind::Program { dotnet: false })
         } else {
             choose(name, report, electron)
@@ -326,6 +327,15 @@ pub fn visit_folder(
                     });
                 };
                 if let Ok(data) = read(path, MAX_FILE) {
+                    if crate::identify::extension(name) == "zip" {
+                        let app = report.logic.first().map_or(*name, |l| l.path.as_str());
+                        if let Some(bundle) = bundle::python_zip(app, &data) {
+                            let answer = visit_bundle(name, &data, bundle, true, visit);
+                            let mut opened = opened.lock().unwrap_or_else(|e| e.into_inner());
+                            opened.insert((number, place), answer);
+                        }
+                        return;
+                    }
                     let main =
                         report.logic.iter().any(|l| l.path == *name) || guests.is_own_python(name);
                     let is_program = matches!(kind, Kind::Program { .. });
@@ -338,7 +348,7 @@ pub fn visit_folder(
                         opened.insert((number, place), answer);
                         return;
                     }
-                    let data = crate::packed::unpack(&data).map_or(data, |opened| opened.1);
+                    let data = crate::packed::readable(data);
                     let ending = crate::identify::extension(name);
                     if ending == "apk" {
                         visit_apk(&data, visit);
@@ -373,6 +383,36 @@ pub fn visit_folder(
     }
     let names = files.into_iter().map(|f| f.relative);
     Ok((names.chain(packed).collect(), notes))
+}
+
+/// `languages/en.json`: the labels of an app, one file for each language.
+fn is_english_json(path: &str) -> bool {
+    const FOLDERS: [&str; 8] = [
+        "lang",
+        "langs",
+        "language",
+        "languages",
+        "locale",
+        "locales",
+        "i18n",
+        "translations",
+    ];
+    const NAMES: [&str; 5] = ["en", "en-us", "en_us", "en-gb", "english"];
+    let mut parts = path.rsplit('/');
+    let file = parts.next().and_then(|f| f.strip_suffix(".json"));
+    file.is_some_and(|f| NAMES.contains(&f))
+        && parts.next().is_some_and(|f| FOLDERS.contains(&f))
+        && !path.contains("node_modules/")
+}
+
+/// Whether this ZIP file holds the Python code of an app beside it.
+fn is_python_zip(file: &folder::Entry) -> bool {
+    crate::identify::extension(&file.relative) == "zip"
+        && !file.online_only
+        && std::fs::File::open(&file.path)
+            .ok()
+            .and_then(|f| zip::ZipArchive::new(std::io::BufReader::new(f)).ok())
+            .is_some_and(|z| z.index_for_name("encodings/__init__.pyc").is_some())
 }
 
 /// Names inside ZIP files that go by another ending, as games keep their data.
@@ -634,6 +674,9 @@ impl<'a> Guests<'a> {
     /// Whether this is a list of translations for the app itself.
     fn has_own_labels(&self, path: &str) -> bool {
         let lower = path.to_ascii_lowercase();
+        if is_english_json(&lower) {
+            return !self.holds(path) && !self.is_pythons(path);
+        }
         lower.ends_with(".mo")
             && lower.contains("/lc_messages/")
             && self.whole.contains(&own_stem(&lower))
@@ -643,6 +686,21 @@ impl<'a> Guests<'a> {
     fn has_own_name(&self, path: &str) -> bool {
         let file = letters(&path.rsplit('/').next().map(str::to_owned));
         self.names.iter().any(|name| file.contains(name))
+    }
+
+    /// A whole program by others in a folder of its own, such as the terminal
+    /// that a Git app shows. Its maker and its product both have other names.
+    fn is_another_app(&self, program: &folder::Program, main: &(String, String)) -> bool {
+        let (product, company) = (letters(&program.product), letters(&program.company));
+        let other = |its: &str, own: &str| {
+            !its.is_empty() && !own.is_empty() && !its.contains(own) && !own.contains(its)
+        };
+        program.path.to_ascii_lowercase().ends_with(".exe")
+            && program.path.contains('/')
+            && !self.report.logic.iter().any(|l| l.path == program.path)
+            && !self.has_own_name(&program.path)
+            && other(&product, &main.0)
+            && other(&company, &main.1)
     }
 
     fn is_foreign(&self, path: &str) -> bool {
@@ -665,6 +723,10 @@ impl<'a> Guests<'a> {
         if python.is_some_and(|inside| !is_in_own_folder(inside, &self.whole)) {
             return true;
         }
+        // Compiled parts of Python packages, which say what Python can do.
+        if lower.ends_with(".pyd") {
+            return !self.has_own_name(path);
+        }
         let is_library = lower.ends_with(".dll");
         if is_library && QT.iter().any(|f| lower.contains(f)) {
             return self.report.runtimes.iter().any(|r| r.name == "Qt");
@@ -673,6 +735,11 @@ impl<'a> Guests<'a> {
             return true;
         }
         let program = self.report.programs.iter().find(|p| p.path == path);
+        if let (Some(program), Some(main)) = (program, &self.main)
+            && self.is_another_app(program, main)
+        {
+            return true;
+        }
         let (Some(program), true) = (program, is_library) else {
             return false;
         };
@@ -1142,16 +1209,17 @@ mod tests {
         assert_eq!(kind("a/b/c/d/e/f/help.txt"), None);
     }
 
+    fn program(path: &str, product: &str, company: &str) -> folder::Program {
+        serde_json::from_value(serde_json::json!({
+            "path": path, "size": 1, "description": "", "sha256": "", "score": 0,
+            "level": "low", "reason": null, "packed": false, "signed": null,
+            "company": company, "product": product, "is_dotnet": false, "is_pyinstaller": false,
+        }))
+        .unwrap()
+    }
+
     #[test]
     fn libraries_of_other_makers_are_foreign() {
-        let program = |path: &str, product: &str, company: &str| -> folder::Program {
-            serde_json::from_value(serde_json::json!({
-                "path": path, "size": 1, "description": "", "sha256": "", "score": 0,
-                "level": "low", "reason": null, "packed": false, "signed": null,
-                "company": company, "product": product, "is_dotnet": false, "is_pyinstaller": false,
-            }))
-            .unwrap()
-        };
         let report = FolderReport {
             programs: vec![
                 program("engine.dll", "Notes Engine", "Example Ltd"),
@@ -1196,6 +1264,36 @@ mod tests {
         assert!(guests.has_own_name("Garden.Core.dll"));
         assert!(!guests.has_own_name("Microsoft.Extensions.dll"));
         assert!(!guests.has_own_name("Zip.dll"));
+    }
+
+    #[test]
+    fn a_whole_program_by_others_is_told_from_the_app() {
+        let report = FolderReport {
+            logic: serde_json::from_value(serde_json::json!([
+                {"path": "Garden.exe", "points": 1, "reasons": []},
+            ]))
+            .unwrap(),
+            programs: vec![
+                program("Garden.exe", "Garden", "Ann's Tools"),
+                program("term/Shell.exe", "Shell", "Joe"),
+                program("bin/Helper.exe", "Helper", "Ann's Tools"),
+                program("bin/GardenSync.exe", "Sync", "Joe"),
+            ],
+            ..FolderReport::default()
+        };
+        let guests = Guests::new(&report, &[]);
+        assert!(guests.is_foreign("term/Shell.exe"));
+        assert!(!guests.is_foreign("bin/Helper.exe"));
+        assert!(!guests.is_foreign("Garden.exe"));
+    }
+
+    #[test]
+    fn labels_in_english_are_found() {
+        assert!(is_english_json("config/languages/en.json"));
+        assert!(is_english_json("resources/i18n/en_us.json"));
+        assert!(!is_english_json("config/languages/de.json"));
+        assert!(!is_english_json("config/en.json"));
+        assert!(!is_english_json("node_modules/dates/locale/en.json"));
     }
 
     #[test]

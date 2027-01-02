@@ -12,6 +12,7 @@ mod nsis;
 mod packed;
 mod petite;
 pub mod project;
+mod psa;
 pub mod report;
 mod resources;
 pub mod scan;
