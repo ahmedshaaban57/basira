@@ -95,6 +95,9 @@ pub struct Program {
     /// The sentence behind most of the score.
     pub reason: Option<String>,
     pub packed: bool,
+    /// The tool that locked its code, when Basira can't undo it.
+    #[serde(default)]
+    pub locked: Option<String>,
     /// `None` when signing doesn't apply to this kind of file.
     pub signed: Option<bool>,
     pub company: Option<String>,
@@ -664,6 +667,7 @@ fn summarize(file: &Entry, report: &Report) -> Program {
             .reasons
             .iter()
             .any(|r| matches!(r.id.as_str(), "packed_code" | "packer_name" | "few_imports")),
+        locked: report.identity.locked.clone(),
         signed: structure.and_then(|s| s.authenticode),
         company: info("CompanyName"),
         product: info("ProductName"),

@@ -214,6 +214,24 @@ pub fn originals(data: &[u8]) -> Option<Vec<&str>> {
     Some((0..count.min(MOST)).filter_map(text).collect())
 }
 
+/// The texts of a JSON file that holds an app's labels in English.
+pub fn from_json(data: &[u8]) -> Option<Vec<String>> {
+    fn collect(value: serde_json::Value, texts: &mut Vec<String>) {
+        use serde_json::Value;
+        match value {
+            _ if texts.len() >= MOST => {}
+            Value::String(text) if !text.is_empty() => texts.push(text),
+            Value::Array(list) => list.into_iter().for_each(|v| collect(v, texts)),
+            Value::Object(list) => list.into_iter().for_each(|v| collect(v.1, texts)),
+            _ => {}
+        }
+    }
+    let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
+    let mut texts = Vec::new();
+    collect(serde_json::from_slice(data).ok()?, &mut texts);
+    Some(texts)
+}
+
 /// What an app with such a list says about itself and on its buttons.
 pub fn from_originals(texts: &[&str]) -> Labels {
     static ABOUT: LazyLock<Regex> = LazyLock::new(|| {
@@ -351,6 +369,16 @@ fn show(title: &str, mut texts: Vec<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_in_json_are_read() {
+        let data =
+            b"\xef\xbb\xbf{\"a\": \"Plant a tree\", \"b\": {\"c\": [\"Water it\", 3, \"\"]}}";
+        assert_eq!(from_json(data).unwrap(), ["Plant a tree", "Water it"]);
+        assert!(from_json(b"{\"a\": ").is_none());
+        // Too many boxes in boxes end with an error, not with a crash.
+        assert!(from_json("[".repeat(100_000).as_bytes()).is_none());
+    }
 
     fn short(out: &mut Vec<u8>, bytes: &[u8]) {
         // Seven bits at a time, the last ones without the mark.

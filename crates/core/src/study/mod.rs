@@ -1135,7 +1135,7 @@ fn unknowns(
             }
             if let Some(lock) = &report.identity.locked {
                 add(format!(
-                    "Its code is locked with {lock}, and only opens while the program runs. Basira never runs programs, so most of its features stay hidden."
+                    "Its code is locked with {lock}, and only opens while the program runs. Basira never runs programs, so most of its features stay hidden. When you have the whole app, study its folder instead: the files next to a locked program are often open."
                 ));
             }
             for warning in report.apk.iter().flat_map(|a| &a.warnings) {
@@ -1157,7 +1157,15 @@ fn unknowns(
             if report.programs.iter().any(|p| is_stub(p) || says_so(p)) {
                 add("This is only a small placeholder from the Microsoft Store. The app itself is not on this computer yet, so there is almost nothing to study. Open the app once, let it install, then study it again.".into());
             }
-            let packed = report.programs.iter().filter(|p| p.packed);
+            let locked = |p: &&folder::Program| p.locked.is_some();
+            for program in report.programs.iter().filter(locked).take(10) {
+                add(format!(
+                    "The code of {} is locked with {}, and only opens while it runs. Basira read its windows, menus and details as far as they are open, and the other files as usual.",
+                    program.path,
+                    program.locked.as_deref().unwrap_or_default()
+                ));
+            }
+            let packed = report.programs.iter().filter(|p| p.packed && !locked(p));
             (packed.map(|p| &*p.path).collect(), &report.tools)
         }
     };

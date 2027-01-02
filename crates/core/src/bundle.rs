@@ -17,6 +17,7 @@ pub enum How {
     OneFileDotnet,
     Costura,
     Nuitka,
+    PythonZip,
 }
 
 impl How {
@@ -26,6 +27,7 @@ impl How {
             How::OneFileDotnet => ".NET's one-file format",
             How::Costura => "Costura",
             How::Nuitka => "Nuitka",
+            How::PythonZip => "a ZIP archive of Python code",
         }
     }
 }
@@ -157,6 +159,48 @@ fn python(name: &str, data: &[u8]) -> Option<Bundle> {
     }
     sort_python(name, scripts, modules, &mut bundle);
     Some(bundle)
+}
+
+/// Python apps made with py2exe or cx_Freeze keep their code in a ZIP file
+/// beside the program. `name` is the program's, which tells the app's own code.
+pub fn python_zip(name: &str, data: &[u8]) -> Option<Bundle> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(data)).ok()?;
+    // Python can't start without this part.
+    archive.index_for_name("encodings/__init__.pyc")?;
+    let mut room = Room(MOST);
+    let mut modules = Vec::new();
+    let mut bundle = Bundle {
+        how: How::PythonZip,
+        files: Vec::new(),
+        packages: Vec::new(),
+    };
+    for index in 0..archive.len().min(MOST_FILES) {
+        let Ok(file) = archive.by_index(index) else {
+            continue;
+        };
+        let Ok(title) = file.name().map(|n| n.replace('\\', "/")) else {
+            continue;
+        };
+        if title.ends_with(".dist-info/METADATA") {
+            let content = room.take(file).unwrap_or_default();
+            bundle.files.push((title, content));
+            continue;
+        }
+        let Some(module) = title.strip_suffix(".pyc") else {
+            continue;
+        };
+        let module = module.strip_suffix("/__init__").unwrap_or(module);
+        let top = module.split('/').next().unwrap_or(module);
+        if is_pythons_own(top) {
+            continue;
+        }
+        let module = module.replace('/', ".");
+        if let Some(code) = room.take(file) {
+            modules.push((module, code));
+        }
+    }
+    sort_python(name, Vec::new(), modules, &mut bundle);
+    bundle.holds_something().then_some(bundle)
 }
 
 /// The archive with the Python modules: a list, and each module compressed.
@@ -1066,6 +1110,34 @@ mod tests {
         assert_eq!(read("python313.dll"), "");
         assert_eq!(bundle.packages, ["requests"]);
         assert_eq!(bundle.files.len(), 3);
+    }
+
+    #[test]
+    fn python_code_in_a_zip_file_is_read() {
+        use std::io::Write;
+        let build = |files: &[(&str, Vec<u8>)]| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in files {
+                let plain = zip::write::SimpleFileOptions::default();
+                zip.start_file(*name, plain).unwrap();
+                zip.write_all(data).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let files = [
+            ("encodings/__init__.pyc", code(&["of Python itself"])),
+            ("garden/ui/window.pyc", code(&["Water all trees"])),
+            ("garden/__init__.pyc", code(&["Garden"])),
+            ("requests/api.pyc", code(&["Sends a request"])),
+        ];
+        let data = build(&files);
+        let bundle = python_zip("Garden.exe", &data).unwrap();
+        let names: Vec<&str> = bundle.files.iter().map(|f| &*f.0).collect();
+        assert_eq!(names, ["garden/ui/window.py", "garden.py"]);
+        assert_eq!(bundle.files[0].1, b"Water all trees\0");
+        assert_eq!(bundle.packages, ["requests"]);
+        assert!(python_zip("Garden.exe", &build(&files[1..])).is_none());
+        (0..data.len()).for_each(|end| drop(python_zip("Garden.exe", &data[..end])));
     }
 
     /// The program that starts a one-file .NET app, with these files behind it.

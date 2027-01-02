@@ -60,7 +60,25 @@ fn look(folder: &Path, outer: &Report, card: Option<Card>) -> Option<Inside> {
     }
     report.name = stem(&outer.file.name).to_owned();
     report.card = report.card.take().or(card);
+    // The setup program often says what it installs.
+    let says = report.card.as_ref().is_some_and(|c| !c.about.is_empty());
+    if !says && let Some(about) = about_the_app(outer) {
+        let card = report.card.get_or_insert_default();
+        (card.about, card.place) = (about, outer.file.name.clone());
+    }
     Some(Inside::Folder(Box::new(report)))
+}
+
+/// What a setup program says about the app, when that is more than its name.
+fn about_the_app(outer: &Report) -> Option<String> {
+    let details = &outer.structure.as_ref()?.version_info;
+    let texts = ["FileDescription", "Comments"].map(|key| details.get(key));
+    let found = texts.into_iter().flatten().map(|t| t.trim()).find(|text| {
+        let lower = text.to_lowercase();
+        let about_itself = ["setup", "install", "extract", "inno", "nsis"];
+        lower.split_whitespace().count() >= 4 && !about_itself.iter().any(|w| lower.contains(w))
+    });
+    found.map(str::to_owned)
 }
 
 /// The only file in a folder, or the whole app among the files that Squirrel
